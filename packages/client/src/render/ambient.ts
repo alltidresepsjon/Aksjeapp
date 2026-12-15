@@ -1,7 +1,10 @@
 // Cosmetic city life: pedestrians on the sidewalks and traffic on the streets.
 // Purely client-side; they scatter when shots are fired.
 
-import { PathFinder, type MapData, type Pt, nightFactor } from '@bg/shared';
+import { PathFinder, mustYield, type MapData, type Pt, nightFactor } from '@bg/shared';
+
+/** A car the city traffic must not drive through (the gangs' own cars). */
+export interface CarObstacle { id: number; x: number; y: number; face: number; moving: boolean }
 
 export interface Walker { id: number; x: number; y: number; path: Pt[]; face: number; look: number; speed: number; wait: number; panic: number; car: boolean; dir: number; moving: boolean }
 
@@ -46,8 +49,9 @@ export class Ambient {
       }
     }
   }
-  update(dt: number, hour: number) {
+  update(dt: number, hour: number, cars: CarObstacle[] = []) {
     const night = nightFactor(hour);
+    const traffic: CarObstacle[] = [...cars, ...this.walkers.filter((w) => w.car).map((w) => ({ id: w.id, x: w.x, y: w.y, face: w.dir, moving: w.path.length > 0 }))];
     for (const w of this.walkers) {
       if (w.panic > 0) w.panic -= dt;
       w.moving = false;
@@ -57,9 +61,19 @@ export class Ambient {
         // fewer people out at night
         if (!w.car && Math.random() < night * 0.5) { w.wait = 4; continue; }
         const t = w.car ? this.laneTarget() : this.randomRoad();
-        w.path = (w.car ? this.roads : this.pf).find(w, t).slice(0, 12);
+        w.path = w.car ? this.roads.findRoad(w, t) : this.pf.find(w, t);
         w.wait = w.car ? 0.5 : 1 + Math.random() * 6;
         continue;
+      }
+      if (w.car) {
+        // wait behind other cars; give up on a long jam and pick another destination
+        const blocked = traffic.some((o) => o.id !== w.id && mustYield(w, w.dir, o, o.face, o.moving));
+        if (blocked) {
+          w.wait -= dt;
+          if (w.wait < -4) { w.path = []; w.wait = 1; }
+          continue;
+        }
+        if (w.wait < 0) w.wait = 0;
       }
       let step = w.speed * (w.panic > 0 ? 2.4 : 1) * dt;
       while (step > 0 && w.path.length) {

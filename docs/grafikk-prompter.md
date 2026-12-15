@@ -246,6 +246,14 @@ Legg til dette i hver gjenstandsprompt:
 | `prop-carousel.png` | A 1920s merry-go-round: round striped red-and-cream canopy with a gilded crown on top, carved painted horses on brass poles, mirrors and light bulbs around the rim. |
 | `prop-pavilion.png` | A seaside pier pavilion: a long white wooden hall with a green pitched roof, a red pennant on top, a striped awning along the front and light bulbs along the roofline. |
 | `prop-motorboat.png` | A long varnished mahogany rum-runner motorboat with a small cabin and wooden crates on deck, its bow pointing to the top-right, floating on a little patch of dark water. |
+| `prop-fallen-corrado.png` | The gangster from the attached sheet lying motionless on his back on the ground after a gunfight, body stretched from bottom-left to top-right, arms out, hat fallen off beside him, his gun dropped by his hand. A small dark stain under him; not gory. |
+| `prop-fallen-doyle.png` | The gangster from the attached sheet lying motionless on his back on the ground after a gunfight, body stretched from bottom-left to top-right, arms out, cap fallen off beside him, his gun dropped by his hand. A small dark stain under him; not gory. |
+| `prop-fallen-kessler.png` | The gangster from the attached sheet lying motionless on his back on the ground after a gunfight, body stretched from bottom-left to top-right, arms out, hat fallen off beside him, his gun dropped by his hand. A small dark stain under him; not gory. |
+| `prop-fallen-moretti.png` | The gangster from the attached sheet lying motionless on his back on the ground after a gunfight, body stretched from bottom-left to top-right, arms out, hat fallen off beside him, his gun dropped by his hand. A small dark stain under him; not gory. |
+| `prop-fallen-police.png` | The police officer from the attached sheet lying motionless on his back on the ground, body stretched from bottom-left to top-right, arms out, his helmet/cap fallen off beside him, revolver dropped by his hand. A small dark stain under him; not gory. |
+| `prop-fallen-civilian.png` | The civilian from the attached sheet lying motionless on their back on the ground, body stretched from bottom-left to top-right, arms out, hat fallen off beside them. A small dark stain under them; not gory. |
+
+`prop-fallen-*` er falne figurer: skriptet legger ved figurarket `person-<x>-1.png` (eller `person-<x>.png`) som referanse, så den døde ser ut som samme figur.
 
 ## 4d. Bakketeksturer (sømløse, sett rett ovenfra)
 

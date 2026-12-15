@@ -663,7 +663,7 @@ export class WorldRenderer {
         this.ambient.scare(e.x, e.y);
       } else if (e.k === 'death') {
         visible = seen(e.x, e.y);
-        if (visible) this.addCorpse(e.x, e.y, view.families[e.fam]?.color);
+        if (visible && e.u !== undefined) this.addCorpse(e.x, e.y, view.families[e.fam]?.color, this.fallenPic(e.u, e.fam, view));
       } else if (e.k === 'cash' && e.fam === this.sess.fam && Math.abs(e.amount) >= 10) {
         this.float(e.x, e.y, (e.amount >= 0 ? '+$' : '−$') + Math.abs(e.amount), e.amount >= 0 ? 0x8fe3b8 : 0xff7a6a);
       } else if (e.k === 'capture') {
@@ -804,7 +804,9 @@ export class WorldRenderer {
   }
 
   private syncAmbient(dt: number, view: ViewState, ambient: number, seen: (x: number, y: number) => boolean) {
-    this.ambient.update(dt, view.hour);
+    // city traffic yields to every gang car (moving: false means it never claims right of way)
+    const gangCars = view.vehicles.filter((v) => !v.dead).map((v) => ({ id: v.id, x: v.x, y: v.y, face: v.face, moving: false }));
+    this.ambient.update(dt, view.hour, gangCars);
     for (const w of this.ambient.walkers) {
       let s = this.civs.get(w.id);
       if (!s) {
@@ -890,13 +892,33 @@ export class WorldRenderer {
       for (let i = 0; i < 4; i++) this.sparks.push({ x: gx, y: gy, vx: (Math.random() - 0.5) * 40, vy: -20 - Math.random() * 30, life: 0.35, max: 0.35, color: 0xb8ad98, size: 2 + Math.random() * 2, grav: 120 });
     }
   }
-  private addCorpse(x: number, y: number, color?: string) {
-    const key = 'corpse-' + (color ?? 'x');
-    let t = this.texCache.get(key);
-    if (!t) { t = [Texture.from(corpse(color ? mix(hex(color), 0x222222, 0.25) : 0x555555))]; this.texCache.set(key, t); }
-    const s = new Sprite(t[0]);
-    s.anchor.set(0.5, 0.6);
-    s.scale.set(1 / SPRITE_RES);
+  /** Painted picture of the person who just died, lying on the ground (null without the art pack). */
+  private fallenPic(id: number, fam: string, view: ViewState): Texture | null {
+    if (!this.pack || this.pack.empty) return null;
+    const u = view.units.find((x) => x.id === id);
+    const keys = [u?.cop ? 'police' : (view.families[fam]?.short ?? '').toLowerCase()];
+    // the player's family may have been renamed: it still wears the Corrado look
+    if (fam === this.sess.fam || fam === 'P') keys.push('corrado');
+    keys.push('civilian');
+    for (const k of keys) { const p = this.pack.prop('fallen-' + k); if (p) return p.tex; }
+    return null;
+  }
+  private addCorpse(x: number, y: number, color?: string, pic?: Texture | null) {
+    let s: Sprite;
+    if (pic) {
+      s = new Sprite(pic);
+      s.anchor.set(0.5, 0.62);
+      // about as long as a standing person is tall, plus the dropped hat and gun
+      s.scale.set(PERSON_H * 1.55 / pic.width);
+      if ((x * 7 + y * 13) % 2 > 1) s.scale.x *= -1;
+    } else {
+      const key = 'corpse-' + (color ?? 'x');
+      let t = this.texCache.get(key);
+      if (!t) { t = [Texture.from(corpse(color ? mix(hex(color), 0x222222, 0.25) : 0x555555))]; this.texCache.set(key, t); }
+      s = new Sprite(t[0]);
+      s.anchor.set(0.5, 0.6);
+      s.scale.set(1 / SPRITE_RES);
+    }
     const p = toScreen(x, y);
     s.position.set(p.x, p.y);
     s.zIndex = x + y - 0.01;

@@ -10,6 +10,7 @@ import { VEHICLES } from '../data/vehicles';
 import { WEAPONS } from '../data/weapons';
 import { edgeSites, generateMap, type Layout, type MapData } from '../map/mapgen';
 import { PathFinder } from '../map/pathfind';
+import { mustYield } from './traffic';
 import { Rng } from '../rng';
 import type {
   Act, Building, FamId, Family, GameEvent, Manager, Objective, Pt, ScriptTrigger, Unit, Vehicle, VModel,
@@ -1071,6 +1072,21 @@ export class World {
       // slow down into corners and brake before the last point; speed up on the straights
       const want = v.path.length > 1 ? (near < 1.3 ? max * 0.55 : max) : Math.min(max, 1 + near * 1.8);
       const cur = v.spd ?? 0;
+      // keep distance: wait behind a car in the lane ahead. A parked car (no driver or no
+      // route) that blocks for a long time is passed rather than waited on forever.
+      const blocker = s.vehicles.find((o) => o !== v && !o.dead &&
+        mustYield(v, v.face, o, o.face, o.seats.length > 0 && o.path.length > 0));
+      const parked = blocker && !(blocker.seats.length > 0 && blocker.path.length > 0);
+      if (blocker && !(parked && (v.blk ?? 0) > 2.5)) {
+        v.blk = (v.blk ?? 0) + DT;
+        v.spd = Math.max(0, cur - max * 3 * DT);
+        if (v.spd > 0.05) {
+          this.step(v, v.spd);
+          for (const id of v.seats) { const u = this.anyUnit(id); if (u) { u.x = v.x; u.y = v.y; } }
+        }
+        return;
+      }
+      v.blk = 0;
       v.spd = cur < want ? Math.min(want, cur + max * 0.9 * DT) : Math.max(want, cur - max * 2.2 * DT);
       this.step(v, Math.max(0.6, v.spd));
       const dx = v.path.length ? v.path[0].x - v.x : 0, dy = v.path.length ? v.path[0].y - v.y : 0;
@@ -1344,7 +1360,7 @@ export class World {
     t.loc = 'dead';
     t.hp = 0;
     t.path = [];
-    this.ev({ k: 'death', x: t.x, y: t.y, fam: t.fam, name: t.name } as GameEvent);
+    this.ev({ k: 'death', x: t.x, y: t.y, fam: t.fam, name: t.name, u: t.id } as GameEvent);
     if (!t.guard) {
       s.obits.unshift({ day: s.day, name: t.name, fam: t.fam, role: t.cop ? 'Police officer' : t.role, where: this.nearestStreet(t), by: by ? (by.cop ? 'the police' : s.families[by.fam]?.name ?? 'unknown') : 'unknown' });
       if (s.obits.length > 40) s.obits.pop();

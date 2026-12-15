@@ -172,6 +172,8 @@ export interface Vehicle {
   driveBy: boolean;
   /** Current speed in tiles per second: cars speed up, slow for corners and brake before stopping. */
   spd?: number;
+  /** seconds spent waiting behind another car */
+  blk?: number;
 }
 
 export interface Payroll { precinct: number; hall: number; judge: number }
@@ -217,7 +219,7 @@ export interface NewsItem { day: number; hour: number; text: string; big: boolea
 
 export type GameEvent =
   | { id: number; k: 'shot'; x: number; y: number; tx: number; ty: number; w: WeaponId; hit: boolean; fam: FamId; t?: number }
-  | { id: number; k: 'death'; x: number; y: number; fam: FamId; name: string }
+  | { id: number; k: 'death'; x: number; y: number; fam: FamId; name: string; /** the unit that died (absent for a wrecked car) */ u?: number }
   | { id: number; k: 'capture'; b: number; fam: FamId; prev: FamId | null }
   | { id: number; k: 'fire'; b: number }
   | { id: number; k: 'cash'; x: number; y: number; amount: number; fam: FamId }

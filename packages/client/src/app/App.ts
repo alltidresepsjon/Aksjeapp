@@ -70,7 +70,18 @@ export class App {
     this.screen.style.display = 'flex';
     this.screen.scrollTop = 0;
     const art = this.screen.querySelector<HTMLElement>('[data-art]');
+    this.fixPorts();
     if (art) void loadArtPack().then((pk) => { const u = pk.ui(art.dataset.art!); if (u) art.innerHTML = `<img src="${u}" alt="">`; else art.remove(); });
+  }
+  /** Roster portraits rendered before the art pack loaded get swapped for the painted ones. */
+  private fixPorts() {
+    void loadArtPack().then((pk) => {
+      this.pack = pk;
+      this.screen.querySelectorAll<HTMLImageElement>('img[data-rk]').forEach((img) => {
+        const u = packPortrait(pk, img.dataset.rk!, img.dataset.rn ?? '', true);
+        if (u && img.getAttribute('src') !== u) img.src = u;
+      });
+    });
   }
   private hide() { this.screen.style.display = 'none'; this.screen.innerHTML = ''; }
 
@@ -167,7 +178,7 @@ export class App {
         ? (['muscle', 'aim', 'charm', 'stealth'] as StatKey[]).map((k) => `<span class="st">${icons[k]}${stars(r.stats[k], k)}${r.stats[k] < 10 ? ` <button class="mini" data-sp="${r.id}" data-stat="${k}">+</button>` : ''}</span>`).join('')
         : statStars(r.stats);
       const guns = WEAPON_LIST.map((w) => `<option value="${w}" ${r.weapon === w ? 'selected' : ''}>${WEAPONS[w].name}${r.weapon === w ? '' : ` (${money(WEAPONS[w].price)})`}</option>`).join('');
-      return `<div class="rcard ${r.hero ? 'hero' : ''}"><img class="rport" src="${this.rosterPort(r)}" alt=""><div class="rtop"><b>${esc(r.name)}</b><span class="role">${esc(r.role)}${r.spec !== 'none' ? ' · ' + SPEC_INFO[r.spec].name : ''}</span></div>
+      return `<div class="rcard ${r.hero ? 'hero' : ''}"><img class="rport" src="${this.rosterPort(r)}" data-rk="${r.hero ? 'nico' : r.id}" data-rn="${esc(r.name)}" alt=""><div class="rtop"><b>${esc(r.name)}</b><span class="role">${esc(r.role)}${r.spec !== 'none' ? ' · ' + SPEC_INFO[r.spec].name : ''}</span></div>
         <div class="lvl">Level ${r.level} <div class="bars xp"><i style="width:${(100 * r.xp) / (r.level * XP_PER_LEVEL)}%"></i></div>${r.sp ? `<span class="gold">${r.sp} skill point${r.sp > 1 ? 's' : ''}</span>` : ''}</div>
         <div class="rstats">${stats}</div>
         <div class="rfoot"><select data-gun="${r.id}">${guns}</select><span class="mute">${r.wage ? money(r.wage) + '/day' : 'family'} · ${r.kills} kills</span>${r.hero ? '' : `<button class="mini red" data-fire="${r.id}">Fire</button>`}</div></div>`;
@@ -217,7 +228,7 @@ export class App {
     const render = () => {
       const crew = s.roster.map((r) => {
         const on = r.hero || picked.has(r.id);
-        return `<button class="pick ${on ? 'on' : ''} ${r.hero ? 'locked' : ''}" data-pick="${r.id}"><img class="pport" src="${this.rosterPort(r)}" alt=""><b>${esc(r.name)}</b><small>${esc(r.role)}${r.spec !== 'none' ? ' · ' + SPEC_INFO[r.spec].name : ''} · L${r.level}</small><small>${statStars(r.stats)}</small><small>${WEAPONS[r.weapon].name}</small></button>`;
+        return `<button class="pick ${on ? 'on' : ''} ${r.hero ? 'locked' : ''}" data-pick="${r.id}"><img class="pport" src="${this.rosterPort(r)}" data-rk="${r.hero ? 'nico' : r.id}" data-rn="${esc(r.name)}" alt=""><b>${esc(r.name)}</b><small>${esc(r.role)}${r.spec !== 'none' ? ' · ' + SPEC_INFO[r.spec].name : ''} · L${r.level}</small><small>${statStars(r.stats)}</small><small>${WEAPONS[r.weapon].name}</small></button>`;
       }).join('');
       const count = 1 + picked.size;
       const cars = [...s.cars.slice(0, 3), ...c.gift];

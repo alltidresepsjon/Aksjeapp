@@ -69,6 +69,11 @@ for (const name of args) {
   // (as are the straight-on and side views used while a car turns)
   const front = /^car-.+-(rear|down|up|side)$/.test(name) ? join(out, name.replace(/-(rear|down|up|side)$/, '-front') + '.png') : null;
   const hasFront = front && (await readFile(front).then(() => true, () => false));
+  // a fallen figure is drawn from the standing sheet of the same person
+  const fallenOf = /^prop-fallen-(.+)$/.exec(name)?.[1];
+  const exists = (f) => readFile(f).then(() => true, () => false);
+  const fallenRef = fallenOf ? ([join(out, `person-${fallenOf}-1.png`), join(out, `person-${fallenOf}.png`)]) : [];
+  const standing = fallenRef.length ? ((await exists(fallenRef[0])) ? fallenRef[0] : (await exists(fallenRef[1])) ? fallenRef[1] : null) : null;
   const plainBg = (/^(building|person|car|icon|prop)-/.test(name) || name === 'ui-logo') && !/image-1/.test(model)
     ? '\n\nBACKGROUND: solid flat pure white (#FFFFFF) everywhere around the object. Do NOT draw a grey-and-white checkerboard or any transparency pattern.'
     : '';
@@ -84,7 +89,7 @@ for (const name of args) {
   // gpt-image-1 can make a transparent background; newer models draw on plain white, which `npm run art` removes
   const transparent = /image-1/.test(model) && /^(building|person|car|icon)-/.test(name);
   let res;
-  if (tpl || hasFront) {
+  if (tpl || hasFront || standing) {
     const form = new FormData();
     form.append('model', model);
     form.append('prompt', prompt);
@@ -103,6 +108,10 @@ for (const name of args) {
       const fsheet = join(out, backOf + '.png');
       form.append('image[]', new Blob([await readFile(fsheet)], { type: 'image/png' }), 'front-sheet.png');
       form.set('prompt', prompt + '\n\nThe second attached image is this character seen from the front: draw exactly the same person (face shape, hair, hat, clothes, colours, weapon, size) seen from behind.');
+    }
+    if (standing) {
+      form.append('image[]', new Blob([await readFile(standing)], { type: 'image/png' }), 'standing.png');
+      form.set('prompt', prompt + '\n\nThe attached image is a sheet of this same person standing: draw exactly the same person (face, hair, clothes, colours, size) now lying on the ground. One figure only, at the same scale as one pose on the sheet.');
     }
     if (hasFront) {
       form.append('image[]', new Blob([await readFile(front)], { type: 'image/png' }), 'front.png');
