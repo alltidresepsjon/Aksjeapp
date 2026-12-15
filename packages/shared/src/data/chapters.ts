@@ -98,7 +98,7 @@ export const CHAPTERS: ChapterDef[] = [
     families: [P(), { ...DOYLE, money: 150, aggression: 0.2, cap: 4, statLo: 1, statHi: 2, edge: true }],
     npcs: [{ fam: 'D', count: 2, at: 'doyle1' }, { fam: 'D', count: 1, at: 'doyle2' }],
     objectives: [
-      { id: 'o1', text: 'Control 4 businesses on the street', def: { k: 'control', n: 4 } },
+      { id: 'o1', text: 'Win over 4 businesses on Foundry Street (reaching 4 is enough)', def: { k: 'control', n: 4 } },
       { id: 'o2', text: 'Hold the Corrado Bakery through the night (until 2:00 on day 2)', def: { k: 'defend', tag: 'hq', untilDay: 2, untilHour: 2 } },
       { id: 'o3', text: 'Optional: drive the Doyles off Foundry Street (take both Doyle buildings)', def: { k: 'capture', tag: 'doyle' }, optional: true },
     ],
@@ -135,10 +135,10 @@ export const CHAPTERS: ChapterDef[] = [
       { fam: 'D', count: 1, at: 'dC', inside: true },
     ],
     objectives: [
-      { id: 'o1', text: 'Get a car (buy one at a garage)', def: { k: 'car' } },
+      { id: 'o1', text: 'Have a car (one you already own counts; garages sell them)', def: { k: 'car' } },
       { id: 'o2', text: 'Kidnap Petey Sullivan, the Doyle bagman', def: { k: 'kidnap', tag: 'runner' } },
-      { id: 'o3', text: 'Interrogate Petey at your headquarters', def: { k: 'interrogate', tag: 'runner' }, after: 'o2' },
-      { id: 'o4', text: 'Optional: control 6 businesses', def: { k: 'control', n: 6 }, optional: true },
+      { id: 'o3', text: 'Bring Petey to the bakery on Foundry Street and interrogate him', def: { k: 'interrogate', tag: 'runner' }, after: 'o2' },
+      { id: 'o4', text: 'Optional: control 6 businesses on Mercer Street', def: { k: 'control', n: 6 }, optional: true },
     ],
     script: [
       { on: 'o2', do: [{ k: 'news', text: 'Doyle collector vanishes on Mercer St; shopkeepers "saw nothing"', big: true }, { k: 'wave', fam: 'D', n: 3, tag: 'hq', edge: 'N' }] },
@@ -169,8 +169,8 @@ export const CHAPTERS: ChapterDef[] = [
     objectives: [
       { id: 'o1', text: 'Open a Distillery racket behind a front', def: { k: 'racket', kind: 'still', n: 1 } },
       { id: 'o2', text: 'Open a Speakeasy racket', def: { k: 'racket', kind: 'speakeasy', n: 1 } },
-      { id: 'o3', text: 'Deliver 10 crates of liquor to your speakeasies', def: { k: 'deliver', n: 10 } },
-      { id: 'o4', text: 'Build a war chest: bring in $2,500 from your businesses and rackets', def: { k: 'income', n: 2500 } },
+      { id: 'o3', text: 'Deliver 10 crates of liquor to your speakeasies (counted from now)', def: { k: 'deliver', n: 10 } },
+      { id: 'o4', text: 'Build a war chest: bring in $2,500 more from your businesses and rackets', def: { k: 'income', n: 2500 } },
     ],
     script: [
       { at: { day: 2, hour: 23 }, do: [{ k: 'wave', fam: 'K', n: 3, tag: 'hq', edge: 'E' }, { k: 'news', text: 'Kessler trucks seen circling Canal Docks', big: true }] },
