@@ -10,3 +10,19 @@ All grafikk lages i kode. Det gjør det lett å endre farger og stil, og det bet
 ## Bytte inn egne bilder (videre arbeid)
 
 Konvensjonene står i `packages/client/public/assets/graphics/README.md`. Den enkleste måten å koble inn egne filer på er i `WorldRenderer.ensureBuildings` og `personTex`: last en PNG med `Assets.load` og bruk den i stedet for den genererte teksturen.
+
+## Lage bilder direkte med OpenAI (`npm run art:gen`)
+
+Claude kan lage bildene selv med OpenAI sitt bilde-API, uten å gå via ChatGPT:
+
+```
+npm run art:gen -- --list                                  # alle filnavn som har en prompt
+npm run art:gen -- building-bank-6-1 building-church-6-1   # lag disse
+npm run art:gen -- building-bank-6-1 --n 3 --quality medium
+```
+
+- Skriptet tar stilbeskrivelsen og promptene fra `docs/grafikk-prompter.md`, og legger ved riktig vinkelmal fra `docs/maler/`: lav, middels eller høy etter antall etasjer i prompten.
+- Bildene havner i `art-gen/`, som ikke ligger i git. Sjekk vinkelen med `ART_INBOX=art-gen npm run art:check`. Flytt de gode bildene til `art-inbox/` og kjør `npm run art`.
+- Nyere modeller tegner på hvit bakgrunn, og `npm run art` fjerner den.
+- Nøkkelen ligger som nettverkshemmelighet på skymiljøet for api.openai.com og legges på av proxyen. Lokalt setter du `OPENAI_API_KEY`.
+- Pris: omtrent 0,02–0,19 dollar per bilde, avhengig av kvalitet.

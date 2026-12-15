@@ -20,7 +20,8 @@
     "art": "node scripts/import-art.mjs",
     "art:clear": "node scripts/import-art.mjs --clear",
     "art:check": "node scripts/check-art.mjs",
-    "art:templates": "node scripts/make-templates.mjs"
+    "art:templates": "node scripts/make-templates.mjs",
+    "art:gen": "NODE_USE_ENV_PROXY=1 node scripts/generate-art.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

@@ -13,7 +13,10 @@ await mkdir(out, { recursive: true });
 
 for (const f of (await readdir(inbox)).filter((x) => /^building-.*\.(png|webp)$/i.test(x)).sort()) {
   const { data, info } = await sharp(join(inbox, f)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  const W = info.width, H = info.height, A = (x, y) => data[(y * W + x) * 4 + 3];
+  const W = info.width, H = info.height;
+  // pictures on plain white (newer image models) count white as background
+  const white = (i) => data[i] > 238 && data[i + 1] > 238 && data[i + 2] > 238;
+  const A = (x, y) => { const i = (y * W + x) * 4; return white(i) ? 0 : data[i + 3]; };
   const row = (y) => { let l = -1, r = -1; for (let x = 0; x < W; x++) if (A(x, y) > 128) { if (l < 0) l = x; r = x; } return [l, r]; };
   let bottom = H - 1; while (bottom > 0 && row(bottom)[0] < 0) bottom--;
   let top = 0; while (top < H && row(top)[0] < 0) top++;
@@ -21,6 +24,10 @@ for (const f of (await readdir(inbox)).filter((x) => /^building-.*\.(png|webp)$/
   // widest extent of the pavement diamond near the ground gives the footprint half-width
   let half = 0;
   for (let d = 1; d < (bottom - top) / 2; d++) { const [l, r] = row(bottom - d); if (l < 0) break; const s = Math.min(bx - l, r - bx); if (s >= 2 * d - 14) half = Math.max(half, s); else if (d > 40) break; }
+  // the plot's left and right corners are the widest point of the lower half of the picture
+  let wl = W, wr = -1;
+  for (let y = Math.round((top + bottom) / 2); y <= bottom; y++) { const [l, r] = row(y); if (l >= 0) { wl = Math.min(wl, l); wr = Math.max(wr, r); } }
+  if (wr > wl) half = Math.max(half, Math.min(bx - wl, wr - bx));
   if (half < 50) half = Math.min(bx, W - bx);
   const B = [bx, bottom], L = [bx - half, bottom - half / 2], R = [bx + half, bottom - half / 2], T = [bx, bottom - half];
   // walls as tall as the picture reaches above the roof's front corner
