@@ -8,6 +8,9 @@ export interface CarObstacle { id: number; x: number; y: number; face: number; m
 
 export interface Walker { id: number; x: number; y: number; path: Pt[]; face: number; look: number; speed: number; wait: number; panic: number; car: boolean; dir: number; moving: boolean }
 
+/** City life is made within NEAR tiles of the camera and dropped beyond FAR. */
+const NEAR = 20, FAR = 32;
+
 export class Ambient {
   walkers: Walker[] = [];
   private pf: PathFinder;
@@ -17,12 +20,33 @@ export class Ambient {
     this.pf = new PathFinder(map);
     this.roads = new PathFinder(map);
     for (let i = 0; i < map.tiles.length; i++) if (map.tiles[i] !== 0) this.roads.walk[i] = 0;
+    this.roads.rebase();
     for (let i = 0; i < people; i++) this.walkers.push(this.spawn(false));
     for (let i = 0; i < cars; i++) this.walkers.push(this.spawn(true));
   }
+  /** Where the camera is: city life happens around it (the city is too big to fill everywhere). */
+  private focus: Pt | null = null;
+  private open = -1;
+  /** Follows the camera and keeps people out of districts that are not open yet. */
+  setFocus(p: Pt, open: number) {
+    this.focus = p;
+    if (open !== this.open) { this.open = open; this.pf.setOpen(open); this.roads.setOpen(open); for (const w of this.walkers) w.path = []; }
+    // anyone who drifted far from the camera (or into a closed district) comes back nearby
+    for (let i = 0; i < this.walkers.length; i++) {
+      const w = this.walkers[i];
+      if (Math.hypot(w.x - p.x, w.y - p.y) > FAR || !this.pf.tileOpen(Math.floor(w.x), Math.floor(w.y))) {
+        const fresh = this.spawn(w.car);
+        fresh.id = w.id;
+        this.walkers[i] = fresh;
+      }
+    }
+  }
   private randomRoad(): Pt {
+    const f = this.focus;
     for (let k = 0; k < 50; k++) {
-      const x = Math.floor(Math.random() * this.map.w), y = Math.floor(Math.random() * this.map.h);
+      const x = f ? Math.floor(f.x + (Math.random() - 0.5) * NEAR * 2) : Math.floor(Math.random() * this.map.w);
+      const y = f ? Math.floor(f.y + (Math.random() - 0.5) * NEAR * 2) : Math.floor(Math.random() * this.map.h);
+      if (x < 0 || y < 0 || x >= this.map.w || y >= this.map.h) continue;
       if (this.pf.isWalk(x, y)) return { x: x + 0.5, y: y + 0.5 };
     }
     return { x: 1, y: 1 };

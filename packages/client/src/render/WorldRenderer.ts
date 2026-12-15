@@ -2,7 +2,7 @@
 
 import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js';
 import {
-  BTYPES, nightFactor, PathFinder, type Building, type Drop, type FamId, type GameEvent, type MapData, type Unit, type Vehicle, type ViewState,
+  BTYPES, CHAPTERS, DISTRICTS, nightFactor, PathFinder, type Building, type Drop, type FamId, type GameEvent, type MapData, type Unit, type Vehicle, type ViewState,
 } from '@bg/shared';
 import { drawGround, isParkBlock } from './ground';
 import { buildOutskirts, packProp, type Outskirts } from './outskirts';
@@ -22,7 +22,7 @@ export type Hit =
   | { k: 'drop'; d: Drop }
   | { k: 'ground'; x: number; y: number };
 
-interface BSprite { b: Building; art: BuildingArt; spr: Sprite; lit: Sprite; flag: Sprite; burned: Texture | null; dayTex: Texture; depth: number; poly: number[]; fade: number; custom: boolean }
+interface BSprite { b: Building; art: BuildingArt; spr: Sprite; lit: Sprite; flag: Sprite; burned: Texture | null; dayTex: Texture; depth: number; poly: number[]; fade: number; custom: boolean; bb?: number[] }
 interface USprite { root: Container; body: Sprite; shadow: Sprite; frames: Texture[]; key: string; seen: number; base?: number; single?: boolean; walked?: number; lx?: number; ly?: number; away?: boolean }
 /** Height of a person in world pixels: a storey is about 37, so people read clearly but stay below the first floor. */
 const PERSON_H = 28;
@@ -80,6 +80,8 @@ class CarBody {
 interface VSprite { root: Container; body: CarBody; key: string; frames: CarFrame[]; head: Sprite; seen: number; color?: number; shadow?: Graphics; sFace?: number; odo?: number; lx?: number; ly?: number; h?: number }
 
 const CIV_COATS = [0x6a5a4a, 0x4a5a6a, 0x7a6a50, 0x5a4a5a, 0x3a4a3a, 0x8a7a6a, 0x5a5048, 0x6a4038];
+/** Under a closed district's name: when the story gets there. */
+const LOCK_INFO = DISTRICTS.map((d) => `Opens in chapter ${CHAPTERS.find((c) => c.id === d.chapter)?.num ?? '?'}`);
 const CIV_CARS = [0x2a2a2a, 0x4a3a2a, 0x2a3a4a, 0x5a2a2a, 0x3a4a3a, 0xc9a23a, 0x2a2a3a];
 
 /** The women among the game's own crew names (the names list in shared/data/names.ts). */
@@ -139,7 +141,7 @@ export class WorldRenderer {
     this.groundG = drawGround(map, pack);
     this.objects.sortableChildren = true;
     this.out = buildOutskirts(map, pack);
-    this.root.addChild(this.out.back, this.groundG, this.ownerG, this.fxGround, this.fogG, this.objects, this.lights, this.fx, this.strat, this.overlay);
+    this.root.addChild(this.out.back, this.groundG, this.ownerG, this.fxGround, this.fogG, this.lockG, this.objects, this.lights, this.fx, this.strat, this.lockLabels, this.overlay);
     this.strat.visible = false;
     for (const o of this.out.objects) {
       o.sprite.zIndex = o.depth;
@@ -208,7 +210,7 @@ export class WorldRenderer {
       this.props.push(s);
     });
     this.placeStreetProps();
-    this.ambient = new Ambient(map);
+    this.ambient = new Ambient(map, map.w * map.h > 6000 ? 40 : 26, map.w * map.h > 6000 ? 10 : 7);
     void PathFinder;
   }
 
@@ -347,6 +349,36 @@ export class WorldRenderer {
   rain = 0;
 
   // ---------- camera ----------
+  /** The three zoom steps, worked out from the size of the screen (so a phone and a monitor show about the same). */
+  zoomLevels() {
+    const sw = this.app.screen.width, sh = this.app.screen.height;
+    const normal = Math.max(0.72, Math.min(1.6, Math.sqrt(sw * sh) / 560));
+    return { overview: Math.max(0.28, normal * 0.42), normal, near: Math.min(2.6, normal * 1.6) };
+  }
+  /** Where the camera looks (tile under the centre of the screen) and how close: saved with the game. */
+  cameraState() { const t = toWorld(this.camX, this.camY); return { x: +t.x.toFixed(2), y: +t.y.toFixed(2), zoom: +this.zoom.toFixed(3) }; }
+  private tween: { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; t: number; dur: number; done?: () => void } | null = null;
+  /** Glides the camera to a tile (a district reveal); any pan or zoom by the player stops it. */
+  glideTo(x: number, y: number, zoom: number, dur: number, done?: () => void) {
+    const p = toScreen(x, y);
+    this.tween = { x0: this.camX, y0: this.camY, z0: this.zoom, x1: p.x, y1: p.y, z1: zoom, t: 0, dur, done };
+  }
+  get gliding() { return !!this.tween; }
+  stopGlide(finish = false) {
+    const tw = this.tween;
+    if (!tw) return;
+    this.tween = null;
+    if (finish) this.setCamera(tw.x1, tw.y1, tw.z1);
+    tw.done?.();
+  }
+  private stepGlide(dt: number) {
+    const tw = this.tween;
+    if (!tw) return;
+    tw.t += dt;
+    const k = Math.min(1, tw.t / tw.dur), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    this.setCamera(tw.x0 + (tw.x1 - tw.x0) * e, tw.y0 + (tw.y1 - tw.y0) * e, tw.z0 + (tw.z1 - tw.z0) * e);
+    if (k >= 1) { this.tween = null; tw.done?.(); }
+  }
   setCamera(x: number, y: number, zoom = this.zoom) {
     const { w, h } = this.map;
     const minX = -(h + 6) * (TW / 2), maxX = (w + 6) * (TW / 2), maxY = (w + h + 10) * (TH / 2);
@@ -361,8 +393,9 @@ export class WorldRenderer {
     this.root.position.set(sw / 2 - this.camX * this.zoom, sh / 2 - this.camY * this.zoom);
   }
   centerOnTile(x: number, y: number) { const p = toScreen(x, y); this.setCamera(p.x, p.y); }
-  panBy(dx: number, dy: number) { this.setCamera(this.camX - dx / this.zoom, this.camY - dy / this.zoom); }
+  panBy(dx: number, dy: number) { if (this.tween) this.stopGlide(); this.setCamera(this.camX - dx / this.zoom, this.camY - dy / this.zoom); }
   zoomAt(factor: number, sx: number, sy: number) {
+    if (this.tween) this.stopGlide();
     const before = this.screenToIso(sx, sy);
     const nz = Math.max(0.2, Math.min(2.6, this.zoom * factor));
     this.zoom = nz;
@@ -571,7 +604,10 @@ export class WorldRenderer {
   sync(dt: number) {
     const view = this.sess.view();
     this.time += dt;
+    this.stepGlide(dt);
     this.ensureBuildings(view);
+    this.drawLocks(view.open ?? -1);
+    this.cull(dt);
     const nf = nightFactor(view.hour);
     const dusk = view.hour > 16 && view.hour < 21 ? 1 - Math.abs(view.hour - 19) / 2.5 : 0;
     const visEarly = this.sess.vis();
@@ -611,6 +647,7 @@ export class WorldRenderer {
     this.buildStrategy(view);
     this.drawOwners(view);
     this.drawFog(vis);
+    this.scaleLockLabels();
     // below about half zoom the city turns into a map
     const sa = Math.max(0, Math.min(1, (0.5 - this.zoom) / 0.14));
     this.strat.visible = sa > 0.01;
@@ -653,6 +690,9 @@ export class WorldRenderer {
     for (const bs of this.buildings.values()) {
       const b = view.buildings[bs.b.id] ?? bs.b;
       bs.b = b;
+      // off screen: nothing to work out this frame
+      if (!bs.bb) { const xs = bs.poly.filter((_, i) => i % 2 === 0), ys = bs.poly.filter((_, i) => i % 2 === 1); bs.bb = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; }
+      if (!this.inView(bs.bb)) continue;
       // any part of the figure (feet, body, head) behind the picture counts
       const hides = behind.some((q) => q.d < bs.depth - 0.2 && [[0, 14], [0, -6], [-8, -6], [8, -6], [0, -26]].some(([dx, dy]) => inPoly(q.x + dx, q.y + dy, bs.poly)));
       const target = hides ? 0.22 : 1;
@@ -661,7 +701,7 @@ export class WorldRenderer {
       bs.flag.alpha = bs.fade;
       if (b.burned && !bs.burned && !bs.custom) bs.burned = Texture.from(burnedArt(bs.art));
       bs.spr.texture = b.burned && bs.burned ? bs.burned : bs.dayTex;
-      const fogDim = vis && !seen(b.door.x, b.door.y) ? (this.explored[Math.floor(b.door.y) * this.map.w + Math.floor(b.door.x)] ? 0.62 : 0.45) : 1;
+      const fogDim = (vis && !seen(b.door.x, b.door.y) ? (this.explored[Math.floor(b.door.y) * this.map.w + Math.floor(b.door.x)] ? 0.62 : 0.45) : 1) * (this.lockedAt(b.door.x, b.door.y) ? 0.42 : 1);
       bs.spr.tint = mul(ambient, mix(0x000000, 0xffffff, fogDim * (bs.custom && b.burned ? 0.35 : 1)));
       bs.lit.alpha = b.burned ? 0 : nf * (b.racket ? 1 : 0.85) * (b.type === 'warehouse' ? 0.6 : 1);
       bs.lit.alpha *= bs.fade;
@@ -670,9 +710,10 @@ export class WorldRenderer {
       bs.flag.visible = !!f;
       if (f) { bs.flag.tint = mul(hex(f.color), ambient); bs.flag.skew.x = Math.sin(this.time * 3 + b.id) * 0.06; }
     }
-    for (const s of this.props) s.tint = ambient;
+    const dimmed = mul(ambient, 0x6a6a6a);
+    for (const s of this.props) s.tint = this.lockedSprites.has(s) ? dimmed : ambient;
     for (const c of this.parked) c.body.show(c.fr, c.k, c.x, c.y, c.d, this.carTint(c.fr, c.color, ambient));
-    for (const g of this.lampGlows) { g.alpha = nf * 0.75; g.visible = nf > 0.05; }
+    for (const g of this.lampGlows) { g.alpha = nf * 0.75; g.visible = nf > 0.05 && !this.lockedSprites.has(g); }
     for (const g of this.lampLits) { g.alpha = nf; g.visible = nf > 0.05; }
 
     // events
@@ -886,6 +927,7 @@ export class WorldRenderer {
   private syncAmbient(dt: number, view: ViewState, ambient: number, seen: (x: number, y: number) => boolean) {
     // city traffic yields to every gang car (moving: false means it never claims right of way)
     const gangCars = view.vehicles.filter((v) => !v.dead).map((v) => ({ id: v.id, x: v.x, y: v.y, face: v.face, moving: false }));
+    this.ambient.setFocus(toWorld(this.camX, this.camY), view.open ?? -1);
     this.ambient.update(dt, view.hour, gangCars);
     for (const w of this.ambient.walkers) {
       let s = this.civs.get(w.id);
@@ -1026,6 +1068,96 @@ export class WorldRenderer {
     }
     this.floats = this.floats.filter((f) => { if (f.life <= 0) { f.t.destroy(); return false; } return true; });
   }
+
+  /** The part of the world on screen (in world pixels), with a margin. */
+  private viewRect(m = 120) {
+    const sw = this.app.screen.width / this.zoom / 2, sh = this.app.screen.height / this.zoom / 2;
+    return [this.camX - sw - m, this.camY - sh - m, this.camX + sw + m, this.camY + sh + m];
+  }
+  private inView(bb: number[]) {
+    const v = this.viewRect();
+    return bb[2] > v[0] && bb[0] < v[2] && bb[3] > v[1] && bb[1] < v[3];
+  }
+  private cullT = 0;
+  /** Things far off screen are skipped by the GPU (renderable), whatever else decides whether they are visible. */
+  private cull(dt: number) {
+    this.cullT -= dt;
+    if (this.cullT > 0 && !this.tween) return;
+    this.cullT = 0.15;
+    const [x0, y0, x1, y1] = this.viewRect(260);
+    for (const layer of [this.objects, this.lights]) for (const c of layer.children) {
+      const p = c.position;
+      // tall things stand above their anchor: allow for that below the screen
+      c.renderable = p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1 + 360;
+    }
+  }
+  /** Districts the story has not reached yet: darkened, with their name and when they open. */
+  private lockG = new Graphics();
+  private lockLabels = new Container();
+  private lockKey = -2;
+  /** Props and lamp glows standing in a closed district (drawn dark). */
+  private lockedSprites = new Set<Container>();
+  /** Is this point in a district that is not open yet? */
+  lockedAt(x: number, y: number) {
+    const k = this.lockKey, m = this.map;
+    if (k === -1 || k === -2 || !m.dmask?.length) return false;
+    const tx = Math.floor(x), ty = Math.floor(y);
+    if (tx < 0 || ty < 0 || tx >= m.w || ty >= m.h) return false;
+    return (m.dmask[ty * m.w + tx] & k) === 0;
+  }
+  private drawLocks(open: number) {
+    if (open === this.lockKey) return;
+    this.lockKey = open;
+    this.lockedSprites.clear();
+    for (const sp of [...this.props, ...this.lampGlows]) { const t = toWorld(sp.position.x, sp.position.y); if (this.lockedAt(t.x, t.y)) this.lockedSprites.add(sp); }
+    const g = this.lockG, map = this.map;
+    g.clear();
+    for (const t of this.lockLabels.removeChildren()) t.destroy();
+    if (open === -1 || !map.dmask?.length || !map.districts?.length) return;
+    const { w, h } = map;
+    const locked = (x: number, y: number) => (map.dmask[y * w + x] & open) === 0;
+    for (let y = 0; y < h; y++) {
+      let x = 0;
+      while (x < w) {
+        if (!locked(x, y)) { x++; continue; }
+        let x2 = x + 1;
+        while (x2 < w && locked(x2, y)) x2++;
+        const a = toScreen(x, y), b = toScreen(x2, y), c = toScreen(x2, y + 1), d = toScreen(x, y + 1);
+        g.poly([a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y]).fill({ color: 0x06080c, alpha: 0.66 });
+        x = x2;
+      }
+    }
+    // a brass edge along the border of the open city
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (locked(x, y)) continue;
+      const edge = (nx: number, ny: number) => nx >= 0 && ny >= 0 && nx < w && ny < h && locked(nx, ny);
+      if (edge(x + 1, y)) { const a = toScreen(x + 1, y), b = toScreen(x + 1, y + 1); g.moveTo(a.x, a.y).lineTo(b.x, b.y); }
+      if (edge(x, y + 1)) { const a = toScreen(x, y + 1), b = toScreen(x + 1, y + 1); g.moveTo(a.x, a.y).lineTo(b.x, b.y); }
+      if (edge(x - 1, y)) { const a = toScreen(x, y), b = toScreen(x, y + 1); g.moveTo(a.x, a.y).lineTo(b.x, b.y); }
+      if (edge(x, y - 1)) { const a = toScreen(x, y), b = toScreen(x + 1, y); g.moveTo(a.x, a.y).lineTo(b.x, b.y); }
+    }
+    g.stroke({ width: 4, color: 0xc9a45c, alpha: 0.75 });
+    // a label in the middle of each closed district
+    const n = map.districts.length;
+    const sum = Array.from({ length: n }, () => ({ x: 0, y: 0, k: 0 }));
+    for (let by = 0; by < map.bh; by++) for (let bx = 0; bx < map.bw; bx++) {
+      const d = map.blockDistrict[by * map.bw + bx];
+      if (d < 0 || d >= n) continue;
+      sum[d].x += bx * BLOCK_PERIOD + ROAD_W + 3; sum[d].y += by * BLOCK_PERIOD + ROAD_W + 3; sum[d].k++;
+    }
+    sum.forEach((c, d) => {
+      if (!c.k || (open >> d) & 1) return;
+      const info = LOCK_INFO[d];
+      const t = new Text({ text: `🔒 ${map.districts[d].toUpperCase()}\n${info ?? ''}`, style: { fontFamily: 'Libre Franklin', fontWeight: '800', fontSize: 30, fill: 0xe9dcc0, align: 'center', stroke: { color: 0x000000, width: 5 }, letterSpacing: 2 } });
+      t.anchor.set(0.5);
+      const q = toScreen(c.x / c.k, c.y / c.k);
+      t.position.set(q.x, q.y);
+      t.alpha = 0.92;
+      this.lockLabels.addChild(t);
+    });
+  }
+  /** Keeps the district labels readable at any zoom. */
+  private scaleLockLabels() { for (const t of this.lockLabels.children) t.scale.set(Math.max(0.8, Math.min(3.2, 0.9 / this.zoom))); }
 
   private drawFog(vis: Uint8Array | null) {
     if (!vis) { if (this.fogKey) { this.fogG.clear(); this.fogKey = ''; } return; }

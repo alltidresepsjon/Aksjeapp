@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BTYPES, CHAPTERS, DISTRICTS, DT, HOUR, activateChapter, citySave, cityLayout, currentChapter, loadCity, newCity, perDay, scheduleAt,
-  settleChapter, toBriefing, toSafehouse, type World,
+  settleChapter, toBriefing, toSafehouse, type World, newCampaign, migrateV1, canAdvance, takeAdvance,
 } from '../src';
 
 const run = (w: World, seconds: number) => { for (let i = 0; i < seconds / DT; i++) { w.tick(); if (w.s.result) break; } };
@@ -126,5 +126,54 @@ describe('one Port Halloran', () => {
 
   it('builds the same city every time', () => {
     expect(JSON.stringify(cityLayout())).toBe(JSON.stringify(cityLayout()));
+  });
+  it('moves an old campaign save into the city without inventing anything', () => {
+    const old = newCampaign(11, 'hard', 'Tony', 'Bruno');
+    old.cash = 1234; old.chapter = 2; old.completed = ['c1', 'c2']; old.cars = ['sedan'];
+    old.roster[0].level = 3; old.roster[0].xp = 10;
+    const { world: w, notes } = migrateV1(old);
+    expect(w.difficulty).toBe('hard');
+    expect(w.s.families.P.money).toBe(1234);
+    expect(w.s.camp!.phase).toBe('safehouse');
+    expect(currentChapter(w)?.id).toBe('c3');
+    expect(w.s.open! & 0b11).toBe(0b11);
+    expect(w.s.units.filter((u) => u.fam === 'P' && u.loc !== 'dead').map((u) => u.name)).toEqual(old.roster.map((r) => r.name));
+    expect(w.s.units.find((u) => u.hero)!.level).toBe(3);
+    expect(w.s.vehicles.filter((v) => v.fam === 'P').length).toBe(1);
+    expect(notes.length).toBeGreaterThan(0);
+    // and it survives a save and a load
+    const w2 = loadCity(JSON.parse(JSON.stringify(citySave(w))));
+    expect(w2.s.families.P.money).toBe(1234);
+    next(w2);
+    expect(currentChapter(w2)?.id).toBe('c3');
+  });
+
+  it('offers a recovery advance once per chapter, and it is booked as a cost', () => {
+    const w = newCity(7);
+    activateChapter(w);
+    expect(canAdvance(w)).toBe(0);
+    w.s.families.P.money = 100;
+    const offer = canAdvance(w);
+    expect(offer).toBeGreaterThan(0);
+    expect(takeAdvance(w)).toBe(offer);
+    expect(w.s.families.P.money).toBe(100 + offer);
+    w.s.families.P.money = 50;
+    expect(canAdvance(w)).toBe(0);
+    // the chapter's reward pays the advance back
+    const rep = winChapter(w);
+    expect(rep.repaid).toBe(offer);
+  });
+
+  it('never lets a rival HQ fall before its own chapter', () => {
+    const w = newCity(2);
+    activateChapter(w);
+    const s = w.s;
+    for (const f of Object.values(s.families)) {
+      if (f.human) continue;
+      const hq = s.buildings[f.hq];
+      // a rival HQ lies in a district that is locked at the start
+      expect((s.open! >> (hq.district ?? 0)) & 1).toBe(0);
+      expect(w.pf.find(bakery(w).door, hq.door).length).toBe(0);
+    }
   });
 });

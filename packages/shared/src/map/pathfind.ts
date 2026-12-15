@@ -69,6 +69,8 @@ export class PathFinder {
    * Locks every tile no open district touches: nobody walks, drives, spawns or routes through a locked district.
    * Streets on the border of an open district stay open from both sides.
    */
+  /** Takes the current walk grid as the unlocked base (after changing walk by hand). */
+  rebase() { this.base = this.walk.slice(); }
   setOpen(mask: number) {
     this.openMask = mask;
     const dm = this.map.dmask;

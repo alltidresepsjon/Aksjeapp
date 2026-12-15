@@ -40,4 +40,6 @@ export type Command =
   /** Between chapters (the safehouse): change a gangster's gun, paid at the family's pawn contacts. */
   | { c: 'equip'; unit: number; weapon: WeaponId }
   /** Between chapters: how hard the city is from here on. */
-  | { c: 'difficulty'; level: Difficulty };
+  | { c: 'difficulty'; level: Difficulty }
+  /** campaign: Uncle Tommaso advances money against the chapter's reward (once per chapter, when broke) */
+  | { c: 'advance' };

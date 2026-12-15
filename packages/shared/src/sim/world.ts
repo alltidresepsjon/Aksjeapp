@@ -21,7 +21,7 @@ import type { Command } from './commands';
 import { genAd, grantXp, makeUnit, soldierInit, spendSkillPoint, type UnitInit } from './units';
 import { runAi, type AiMemory } from './ai';
 import { checkObjectives, runScript } from './objectives';
-import type { ChapterObjective, FamilySetup, NpcSetup } from '../data/chapters';
+import { CHAPTERS, type ChapterObjective, type FamilySetup, type NpcSetup } from '../data/chapters';
 
 export interface WorldInit {
   mode: 'campaign' | 'turf';
@@ -202,6 +202,18 @@ export class World {
    * Buildings by durable tag or group. On the city map a tag matches exactly (or a declared group), never by prefix,
    * so "doyle" in chapter 1 can never pick up a Doyle building opened later. Single-district maps keep the old prefix match.
    */
+  /**
+   * What Uncle Tommaso would lend right now (0 = nothing): in a running campaign chapter, once per chapter, only
+   * when the family is nearly broke, and never more than the chapter pays. Paid back from that reward.
+   */
+  advanceOffer(): number {
+    const c = this.s.camp;
+    if (!c || c.phase !== 'mission' || this.s.result) return 0;
+    const def = CHAPTERS[c.chapter];
+    if (!def || c.advanced.includes(def.id)) return 0;
+    if (this.s.families.P.money >= 250) return 0;
+    return Math.max(0, Math.min(def.reward, 600) - c.advance);
+  }
   byTag(tag: string): Building[] {
     if (!tag) return [];
     if (this.map.districts.length) return this.s.buildings.filter((b) => b.tag === tag || !!b.groups?.includes(tag));
@@ -1927,6 +1939,17 @@ export class World {
         if (!DIFFICULTY[cmd.level]) return 'Unknown difficulty.';
         this.difficulty = cmd.level;
         s.flags.difficulty = ['easy', 'normal', 'hard'].indexOf(cmd.level);
+        return null;
+      }
+      case 'advance': {
+        const amt = this.advanceOffer();
+        if (!amt) return 'Uncle Tommaso shakes his head: not now.';
+        const c = s.camp!;
+        c.advance += amt;
+        c.advanced.push(CHAPTERS[c.chapter].id);
+        f.money += amt;
+        this.book(fam, 'other', -amt);
+        this.news(`Uncle Tommaso lends the ${f.short}s $${amt}, "to be paid back from the next job"`, false, fam);
         return null;
       }
       case 'skill': {

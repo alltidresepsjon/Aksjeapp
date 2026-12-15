@@ -33,7 +33,7 @@ export type ServerMsg =
 /** The subset of WorldState a client needs to draw and play. */
 export type ViewState = Pick<WorldState,
   'mode' | 'chapter' | 'tick' | 'time' | 'day' | 'hour' | 'units' | 'buildings' | 'vehicles' | 'families' | 'order' |
-  'news' | 'ads' | 'events' | 'objectives' | 'result' | 'fog' | 'timeLimitDay' | 'rain' | 'obits' | 'verdicts' | 'ledger' | 'drops'>;
+  'news' | 'ads' | 'events' | 'objectives' | 'result' | 'fog' | 'timeLimitDay' | 'rain' | 'obits' | 'verdicts' | 'ledger' | 'drops' | 'open' | 'camp'>;
 
 export interface Snapshot extends ViewState {
   vis: string;

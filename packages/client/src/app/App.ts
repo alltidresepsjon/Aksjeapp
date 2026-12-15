@@ -1,12 +1,17 @@
-import { cloudActive } from '../ui/cloud';
-// Screen flow: title → campaign (briefing → chapter → report → safehouse) or Turf War lobby → match.
+// Screen flow: title → campaign (briefing → chapter → report → safehouse, all in one persistent city) or Turf War.
+//
+// The campaign is one World (the city). It is saved whole under bg-city-v2; a copy taken when a chapter starts
+// (bg-city-cp-v2) is what "Try again" goes back to. Old saves (bg-campaign-v1, bg-chapter-v1) are never changed:
+// they can be moved into the city once, from the title screen.
 
+import { cloudActive } from '../ui/cloud';
 import { store } from '../ui/storage';
 import { ask, notice } from '../ui/dialog';
 import {
-  CHAPTERS, SPEC_INFO, TURF_FAMILIES, VEHICLES, VEHICLE_LIST, WEAPONS, WEAPON_LIST, buildChapterWorld, finishChapter, hireFromAd,
-  newCampaign, refreshSafehouseAds, spendSkillPoint, DIFFICULTY, personalize, type CampaignSave, type ChapterDef, type Difficulty, type LobbyPlayer, type ServerMsg, type StatKey, type WorldSave,
-  type VModel, type WeaponId, type Layout, XP_PER_LEVEL,
+  CHAPTERS, DISTRICTS, SPEC_INFO, TURF_FAMILIES, WEAPONS, WEAPON_LIST, DIFFICULTY, XP_PER_LEVEL, BTYPES,
+  activateChapter, canAdvance, carWhere, cityCrew, citySave, currentChapter, districtOfChapter, loadCity, migrateV1, newCity,
+  personalize, settleChapter, toBriefing, toSafehouse,
+  type CampaignSave, type CitySave, type CityReport, type Difficulty, type LobbyPlayer, type ServerMsg, type StatKey, type Layout, type Unit, type WeaponId, type World,
 } from '@bg/shared';
 import { Game, HELP_HTML } from './Game';
 import { LocalSession } from '../session/LocalSession';
@@ -21,23 +26,30 @@ const FAME_KEY = 'bg-halloffame-v1';
 interface FameEntry { name: string; family: string; difficulty: string; chapters: number; days: number; kills: number; lost: number; earned: number; score: number; date: string; won: boolean }
 function readFame(): FameEntry[] { try { return JSON.parse(store.getItem(FAME_KEY) ?? '[]'); } catch { return []; } }
 
-const SAVE_KEY = 'bg-campaign-v1';
-const CHAPTER_KEY = 'bg-chapter-v1';
+/** The running city, saved whole. */
+export const CITY_KEY = 'bg-city-v2';
+/** The city as it was when the current chapter started: "Try again" goes back here. */
+export const CHECKPOINT_KEY = 'bg-city-cp-v2';
+/** The old campaign format (read only: kept as it is). */
+const V1_KEY = 'bg-campaign-v1';
 
-interface ChapterSave { chapter: string; crew: string[]; when: string; world: WorldSave }
-function readChapterSave(): ChapterSave | null {
-  try { return JSON.parse(store.getItem(CHAPTER_KEY) ?? 'null'); } catch { return null; }
-}
+function readJson<T>(k: string): T | null { try { return JSON.parse(store.getItem(k) ?? 'null'); } catch { return null; } }
 
 export class App {
-  save: CampaignSave | null = null;
+  /** The campaign city, while one is loaded. */
+  world: World | null = null;
   game: Game | null = null;
   screen: HTMLElement;
   net: Net | null = null;
   /** The imported art, once loaded (portraits on the safehouse and briefing screens). */
   private pack: ArtPack | null = null;
-  private rosterPort(r: { id: string; name: string; hero: boolean }) {
-    return packPortrait(this.pack, r.hero ? 'nico' : r.id, r.name, true) ?? portrait({ id: 0, name: r.name, hero: r.hero, boss: false, cop: false, fam: 'P' }, '#3fbf8a');
+  /** Set when a save could not be written (full storage): shown once, the last good save stays. */
+  private saveTrouble = false;
+
+  private names() { const c = this.world?.s.camp; return { heroFirst: c?.heroFirst ?? 'Nico', familyName: c?.familyName ?? 'Corrado' }; }
+  private unitPort(u: Unit) {
+    const key = u.hero ? 'nico' : u.rosterId ?? 'x';
+    return packPortrait(this.pack, key, u.name, true) ?? portrait(u, '#3fbf8a');
   }
 
   /** Background picture for a screen, if one was imported. */
@@ -61,14 +73,32 @@ export class App {
     });
     this.screen = el('<div class="screen"></div>');
     root.appendChild(this.screen);
-    try { const raw = store.getItem(SAVE_KEY); if (raw) this.save = JSON.parse(raw); } catch { this.save = null; }
     this.screen.addEventListener('click', () => audio.unlock(), { capture: true });
     this.title();
   }
 
-  private persist() { if (this.save) store.setItem(SAVE_KEY, JSON.stringify(this.save)); }
+  // ---------- saving ----------
+  /** Writes the city (and, when a chapter starts, the checkpoint). Returns a line for the player. */
+  saveCity(checkpoint = false): string {
+    const w = this.world;
+    if (!w) return '';
+    const data = JSON.stringify(citySave(w, this.game?.cameraState()));
+    const ok = store.trySet(CITY_KEY, data) && (!checkpoint || store.trySet(CHECKPOINT_KEY, data));
+    if (!ok) {
+      if (!this.saveTrouble) { this.saveTrouble = true; this.game?.toast('The browser storage is full. Your last good save is kept; free some space to save again.', true); }
+      return 'Could not save: the browser storage is full. The last good save is kept.';
+    }
+    this.saveTrouble = false;
+    return `Saved (${citySave(w).when}).`;
+  }
+  private readCity(key = CITY_KEY): World | null {
+    const raw = readJson<CitySave>(key);
+    if (!raw || raw.v !== 2) return null;
+    try { return loadCity(raw); } catch (e) { console.warn('city save rejected', e); return null; }
+  }
+
   private show(html: string, cls = '') {
-    if (this.save) html = personalize(html, this.save);
+    html = personalize(html, this.names());
     this.screen.className = 'screen ' + cls;
     this.screen.style.backgroundImage = '';
     this.screen.innerHTML = html;
@@ -78,7 +108,7 @@ export class App {
     this.fixPorts();
     if (art) void loadArtPack().then((pk) => { const u = pk.ui(art.dataset.art!); if (u) art.innerHTML = `<img src="${u}" alt="">`; else art.remove(); });
   }
-  /** Roster portraits rendered before the art pack loaded get swapped for the painted ones. */
+  /** Portraits rendered before the art pack loaded get swapped for the painted ones. */
   private fixPorts() {
     void loadArtPack().then((pk) => {
       this.pack = pk;
@@ -94,13 +124,21 @@ export class App {
   title() {
     this.game?.destroy();
     this.game = null;
-    const cont = this.save && this.save.chapter < CHAPTERS.length;
+    const saved = readJson<CitySave>(CITY_KEY);
+    const camp = saved?.world?.s?.camp;
+    const old = !saved ? readJson<CampaignSave>(V1_KEY) : null;
+    let cont = '';
+    if (camp) {
+      const ch = CHAPTERS[Math.min(camp.chapter, CHAPTERS.length - 1)];
+      const where = camp.phase === 'ended' ? 'The debt is paid' : camp.phase === 'mission' ? `Chapter ${ch.num}: ${esc(ch.title)} <small>(saved ${esc(saved!.when)})</small>` : `Before chapter ${ch.num}: ${esc(ch.title)}`;
+      cont = `<button class="go" data-go="continue">Continue — ${where}</button>`;
+    } else if (old && old.chapter < CHAPTERS.length) {
+      cont = `<button class="go" data-go="migrate">Continue your campaign — Chapter ${CHAPTERS[old.chapter].num} <small>(moves into the new city)</small></button>`;
+    }
     this.show(`<div class="box title">
       <h1>Bathtub Gin</h1><div class="sub">Blood Debt · Port Halloran, 1928</div>
       <div class="menu">
-        ${cont ? (() => { const cs = readChapterSave(); const c = CHAPTERS[this.save!.chapter]; return cs && cs.chapter === c.id
-          ? `<button class="go" data-go="resume">Continue — Chapter ${c.num}: ${esc(c.title)} <small>(saved ${esc(cs.when)})</small></button>`
-          : `<button class="go" data-go="continue">Continue — Chapter ${c.num}: ${esc(c.title)}</button>`; })() : ''}
+        ${cont}
         <button class="${cont ? 'btn big' : 'go'}" data-go="new">New campaign</button>
         <button class="btn big" data-go="turf">Turf War · online, 2–4 players</button>
         <button class="btn big" data-go="fame">Hall of Fame</button>
@@ -117,21 +155,49 @@ export class App {
       if (logo && h1) {
         h1.outerHTML = `<img class="logo" src="${logo}" alt="Bathtub Gin">`;
         // the logo already says "Blood Debt"
-        const sub = this.screen.querySelector('.title .sub, .title h1 + p, .title .tag');
+        const sub = this.screen.querySelector('.title .sub');
         if (sub && /blood debt/i.test(sub.textContent ?? '')) sub.textContent = 'Port Halloran, 1928';
       }
     });
     this.screen.onclick = (e) => {
       const g = (e.target as HTMLElement).closest<HTMLElement>('[data-go]')?.dataset.go;
-      if (g === 'continue') this.safehouseOrBriefing();
-      if (g === 'resume') { const cs = readChapterSave(); const c = CHAPTERS[this.save!.chapter]; if (cs && c) this.play(c, cs.crew, cs.world); }
-      if (g === 'new') { if (!this.save) this.pickDifficulty(); else void ask('Start a new campaign? Your current progress will be replaced.', 'Start over').then((ok) => { if (ok) this.pickDifficulty(); }); }
+      if (g === 'continue') this.continueCity();
+      if (g === 'migrate') this.migrate();
+      if (g === 'new') { if (!camp && !old) this.pickDifficulty(); else void ask('Start a new campaign? Your current city will be replaced.', 'Start over').then((ok) => { if (ok) this.pickDifficulty(); }); }
       if (g === 'turf') { if (import.meta.env.VITE_STATIC) void notice('Turf War is played online against friends and needs the game server. In this test version you can play the whole campaign. To play Turf War, run the game with "npm run dev" (see the README).'); else this.turfMenu(); }
       if (g === 'help') this.helpScreen();
       if (g === 'credits') { e.preventDefault(); this.creditsScreen(); }
       if (g === 'fame') this.hallOfFame();
     };
   }
+  /** Opens the saved city where it was left. */
+  private continueCity() {
+    const w = this.readCity();
+    if (!w) { void notice('The saved city could not be read. If you have an older save, it is still there.'); return; }
+    this.world = w;
+    this.route();
+  }
+  /** Goes to the screen for the campaign's phase. */
+  private route() {
+    const c = this.world?.s.camp;
+    if (!c) return this.title();
+    if (c.phase === 'ended') return this.ending();
+    if (c.phase === 'mission') return this.play(false);
+    if (c.phase === 'report' && c.lastReport) return this.report(c.lastReport);
+    if (c.phase === 'briefing' && !c.settled.length) return this.briefing();
+    return this.safehouse();
+  }
+  private migrate() {
+    const old = readJson<CampaignSave>(V1_KEY);
+    if (!old) return this.title();
+    try {
+      const { world, notes } = migrateV1(old);
+      this.world = world;
+      this.saveCity(true);
+      void notice(`Your campaign has moved into the new, single Port Halloran. ${notes.join(' ')} The old save is kept untouched.`).then(() => this.route());
+    } catch (e) { void notice('The old save could not be moved: ' + (e as Error).message); }
+  }
+
   creditsScreen() {
     const row = (what: string, who: string, lic: string) => `<tr><td>${what}</td><td>${who}</td><td>${lic}</td></tr>`;
     this.show(`<div class="box credits-box"><h2>Credits</h2>
@@ -173,12 +239,14 @@ export class App {
       const d = t.closest<HTMLElement>('[data-diff]')?.dataset.diff as Difficulty | undefined;
       if (d) {
         const clean = (v: string, def: string) => (v.trim().replace(/[^\p{L}' -]/gu, '').slice(0, 14) || def).replace(/^./, (c) => c.toUpperCase());
-        const first = clean(($('#nm-first', this.screen) as HTMLInputElement).value, 'Nico');
-        const fam = clean(($('#nm-fam', this.screen) as HTMLInputElement).value, 'Corrado');
-        if (this.save && this.save.completed.length) this.recordFame(false);
-        store.removeItem(CHAPTER_KEY);
-        this.save = newCampaign(Date.now(), d, first, fam);
-        this.persist();
+        const first = clean((this.screen.querySelector('#nm-first') as HTMLInputElement).value, 'Nico');
+        const fam = clean((this.screen.querySelector('#nm-fam') as HTMLInputElement).value, 'Corrado');
+        // an unfinished campaign that got somewhere still makes the Hall of Fame
+        const prev = this.readCity();
+        if (prev?.s.camp && prev.s.camp.settled.length && !prev.s.camp.fame) { this.world = prev; this.recordFame(false); }
+        store.removeItem(CHECKPOINT_KEY);
+        this.world = newCity(Date.now() % 1e9, d, first, fam);
+        this.saveCity();
         this.intro();
       }
       if (t.closest('[data-go="back"]')) this.title();
@@ -192,125 +260,103 @@ export class App {
       <button class="go" data-go="next">Read the briefing</button></div>`);
     this.screen.onclick = (e) => { if ((e.target as HTMLElement).closest('[data-go="next"]')) this.briefing(); };
   }
-  safehouseOrBriefing() {
-    if (!this.save) return this.title();
-    if (this.save.chapter >= CHAPTERS.length) return this.ending();
-    if (this.save.chapter === 0 && !this.save.completed.length) return this.briefing();
-    this.safehouse();
-  }
 
-  // ---------- safehouse ----------
+  // ---------- safehouse (between chapters; the city clock is stopped) ----------
   safehouse(tab = 'crew') {
-    const s = this.save!;
-    const next = CHAPTERS[s.chapter];
-    const roster = s.roster.map((r) => {
-      const icons = statIcons;
-      const stats = r.sp > 0
-        ? (['muscle', 'aim', 'charm', 'stealth'] as StatKey[]).map((k) => `<span class="st">${icons[k]}${stars(r.stats[k], k)}${r.stats[k] < 10 ? ` <button class="mini" data-sp="${r.id}" data-stat="${k}">+</button>` : ''}</span>`).join('')
-        : statStars(r.stats);
-      const guns = WEAPON_LIST.map((w) => `<option value="${w}" ${r.weapon === w ? 'selected' : ''}>${WEAPONS[w].name}${r.weapon === w ? '' : ` (${money(WEAPONS[w].price)})`}</option>`).join('');
-      return `<div class="rcard ${r.hero ? 'hero' : ''}"><img class="rport" src="${this.rosterPort(r)}" data-rk="${r.hero ? 'nico' : r.id}" data-rn="${esc(r.name)}" alt=""><div class="rtop"><b>${esc(r.name)}</b><span class="role">${esc(r.role)}${r.spec !== 'none' ? ' · ' + SPEC_INFO[r.spec].name : ''}</span></div>
-        <div class="lvl">Level ${r.level} <div class="bars xp"><i style="width:${(100 * r.xp) / (r.level * XP_PER_LEVEL)}%"></i></div>${r.sp ? `<span class="gold">${r.sp} skill point${r.sp > 1 ? 's' : ''}</span>` : ''}</div>
+    const w = this.world!;
+    const s = w.s, camp = s.camp!;
+    const fam = s.families.P;
+    toSafehouse(w);
+    const next = currentChapter(w);
+    if (!next) return this.ending();
+    const cmd = (c: Parameters<World['command']>[1]) => { const err = w.command('P', c); if (err) void notice(err); this.saveCity(); this.safehouse(tab); };
+    const crew = cityCrew(w);
+    const status = (u: Unit) => u.loc === 'jail' ? '<span class="hot">In jail</span>' : u.loc === 'held' ? '<span class="hot">Held by rivals</span>' : u.loc === 'inside' ? `At ${esc(s.buildings[u.bld]?.name ?? 'a building')}` : u.loc === 'car' ? 'In a car' : `On ${esc(w.nearestStreet(u))}`;
+    const roster = crew.map((u) => {
+      const stats = u.sp > 0
+        ? (['muscle', 'aim', 'charm', 'stealth'] as StatKey[]).map((k) => `<span class="st">${statIcons[k]}${stars(u.stats[k], k)}${u.stats[k] < 10 ? ` <button class="mini" data-sp="${u.id}" data-stat="${k}">+</button>` : ''}</span>`).join('')
+        : statStars(u.stats);
+      const guns = WEAPON_LIST.map((g) => `<option value="${g}" ${u.weapon === g ? 'selected' : ''}>${WEAPONS[g].name}${u.weapon === g ? '' : ` (${money(WEAPONS[g].price)})`}</option>`).join('');
+      return `<div class="rcard ${u.hero ? 'hero' : ''}"><img class="rport" src="${this.unitPort(u)}" data-rk="${u.hero ? 'nico' : u.rosterId ?? 'x'}" data-rn="${esc(u.name)}" alt=""><div class="rtop"><b>${esc(u.name)}</b><span class="role">${esc(u.role)}${u.spec !== 'none' ? ' · ' + SPEC_INFO[u.spec].name : ''}</span></div>
+        <div class="lvl">Level ${u.level} <div class="bars xp"><i style="width:${(100 * u.xp) / (u.level * XP_PER_LEVEL)}%"></i></div>${u.sp ? `<span class="gold">${u.sp} skill point${u.sp > 1 ? 's' : ''}</span>` : ''}</div>
         <div class="rstats">${stats}</div>
-        <div class="rfoot"><select data-gun="${r.id}">${guns}</select><span class="mute">${r.wage ? money(r.wage) + '/day' : 'family'} · ${r.kills} kills</span>${r.hero ? '' : `<button class="mini red" data-fire="${r.id}">Fire</button>`}</div></div>`;
+        <div class="mute small">${status(u)}</div>
+        <div class="rfoot"><select data-gun="${u.id}">${guns}</select><span class="mute">${u.wage ? money(u.wage) + '/day' : 'family'} · ${u.kills} kills</span>${u.hero ? '' : `<button class="mini red" data-fire="${u.id}">Fire</button>`}</div></div>`;
     }).join('');
-    const ads = s.ads.map((a) => `<div class="ad"><b>${esc(a.name)}</b> — <i>${esc(a.role)}</i><div>${esc(a.blurb)}</div><div class="s">${statStars(a.stats)}<br>${WEAPONS[a.weapon].name} · ${money(a.wage)}/day${a.spec !== 'none' ? `<br><i>${esc(SPEC_INFO[a.spec].ability)}</i>` : ''}</div><button data-hire="${a.id}" ${s.cash < a.fee ? 'disabled' : ''}>Hire for ${money(a.fee)}</button></div>`).join('');
-    const cars = s.cars.map((c, i) => `<div class="row"><div class="info"><b>${VEHICLES[c].name}</b><div class="stats">${VEHICLES[c].seats} seats · cargo ${VEHICLES[c].cargo}</div></div><button class="mini" data-sell="${i}">Sell ${money(VEHICLES[c].price * 0.5)}</button></div>`).join('') || '<p class="mute">No cars yet.</p>';
-    const shop = VEHICLE_LIST.map((m: VModel) => `<div class="row"><div class="info"><b>${VEHICLES[m].name}</b><div class="stats">${esc(VEHICLES[m].desc)}</div></div><button class="btn" data-buy="${m}" ${s.cash < VEHICLES[m].price || s.cars.length >= 3 ? 'disabled' : ''}>${money(VEHICLES[m].price)}</button></div>`).join('');
-    const rep = s.lastReport && s.lastReport.won ? `<div class="report"><b>Last job:</b> ${s.lastReport.earned >= 0 ? '+' : ''}${money(s.lastReport.earned)} · ${s.lastReport.levelUps.map((l) => `${esc(l.name)} reached level ${l.level}`).join(', ') || 'no level-ups'}${s.lastReport.dead.length ? ` · Lost: ${s.lastReport.dead.map(esc).join(', ')}` : ''}</div>` : '';
+    const ads = s.ads.map((a) => `<div class="ad"><b>${esc(a.name)}</b> — <i>${esc(a.role)}</i><div>${esc(a.blurb)}</div><div class="s">${statStars(a.stats)}<br>${WEAPONS[a.weapon].name} · ${money(a.wage)}/day${a.spec !== 'none' ? `<br><i>${esc(SPEC_INFO[a.spec].ability)}</i>` : ''}</div><button data-hire="${a.id}" ${fam.money < a.fee ? 'disabled' : ''}>Hire for ${money(a.fee)}</button></div>`).join('');
+    const cars = s.vehicles.filter((v) => !v.dead && v.fam === 'P').map((v) => `<div class="row"><div class="info"><b>${esc(v.name)}</b><div class="stats">${esc(carWhere(w, v))} · HP ${Math.ceil(v.hp)}/${v.maxHp}</div></div></div>`).join('') || '<p class="mute">No cars yet.</p>';
+    const owned = s.buildings.filter((b) => b.owner === 'P' && b.type !== 'hq' && BTYPES[b.type].business);
+    const byDistrict = DISTRICTS.map((d, i) => ({ d, n: owned.filter((b) => b.district === i).length })).filter((x) => x.n);
+    const rep = camp.lastReport ? `<div class="report"><b>Last chapter:</b> ${camp.lastReport.earned >= 0 ? '+' : ''}${money(camp.lastReport.earned)} · ${camp.lastReport.levelUps.map((l) => `${esc(l.name)} reached level ${l.level}`).join(', ') || 'no level-ups'}${camp.lastReport.dead.length ? ` · Lost: ${camp.lastReport.dead.map(esc).join(', ')}` : ''}</div>` : '';
     this.show(`<div class="box wide safehouse">
-      <h2>The Safehouse</h2><div class="sub">Back room of the Corrado bakery · Cash ${money(s.cash)}</div>${rep}
-      <div class="diffrow">Difficulty: ${(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => `<button class="mini ${(s.difficulty ?? 'normal') === d ? 'gold-btn' : ''}" data-setdiff="${d}">${DIFFICULTY[d].name}</button>`).join('')}</div>
-      <nav class="tabs2">${['crew', 'herald', 'garage'].map((t) => `<button data-tab="${t}" class="${t === tab ? 'on' : ''}">${t === 'crew' ? 'Crew' : t === 'herald' ? 'The Herald' : 'Garage'}</button>`).join('')}</nav>
-      <div class="tabbody">${tab === 'crew' ? `<div class="rgrid">${roster}</div><p class="hint">Spend skill points, change weapons (paid at the pawn shop) and let people go. Survivors earn experience in every chapter.</p>` : tab === 'herald' ? `<div class="paper"><div class="mast"><h2>Help Wanted</h2><small>The Halloran Herald · classifieds</small></div>${ads || '<p>No ads today.</p>'}</div>` : `<h4>Your cars (max 3 per chapter)</h4>${cars}<h4>Dealer</h4>${shop}`}</div>
+      <h2>The Safehouse</h2><div class="sub">Back room of the Corrado bakery · Cash ${money(fam.money)} · ${owned.length} businesses${byDistrict.length ? ` (${byDistrict.map((x) => `${esc(x.d.name)} ${x.n}`).join(', ')})` : ''}</div>${rep}
+      <div class="diffrow">Difficulty: ${(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => `<button class="mini ${w.difficulty === d ? 'gold-btn' : ''}" data-setdiff="${d}">${DIFFICULTY[d].name}</button>`).join('')}</div>
+      <nav class="tabs2">${['crew', 'herald', 'garage'].map((t) => `<button data-tab="${t}" class="${t === tab ? 'on' : ''}">${t === 'crew' ? 'Crew' : t === 'herald' ? 'The Herald' : 'Cars'}</button>`).join('')}</nav>
+      <div class="tabbody">${tab === 'crew' ? `<div class="rgrid">${roster}</div><p class="hint">Everyone stays in the city between chapters, where you left them. Spend skill points, change weapons and let people go here.</p>` : tab === 'herald' ? `<div class="paper"><div class="mast"><h2>Help Wanted</h2><small>The Halloran Herald · classifieds</small></div>${ads || '<p>No ads today.</p>'}</div><p class="hint">New people turn up at the bakery.</p>` : `<h4>Your cars</h4>${cars}<p class="hint">Cars stay where you parked them. Buy more at any garage in the city.</p>`}</div>
       <div class="row-btns"><button class="btn" data-go="title">Title screen</button><button class="go" data-go="brief">Next: Chapter ${next.num} — ${esc(next.title)}</button></div></div>`, 'scroll');
     this.backdrop('safehouse');
     this.screen.onclick = (e) => {
       const t = e.target as HTMLElement;
       const d = (k: string) => t.closest<HTMLElement>(`[data-${k}]`)?.dataset[k];
       if (d('tab')) return this.safehouse(d('tab'));
-      if (d('setdiff')) { s.difficulty = d('setdiff') as Difficulty; this.persist(); return this.safehouse(tab); }
+      if (d('setdiff')) return cmd({ c: 'difficulty', level: d('setdiff') as Difficulty });
       if (d('go') === 'title') return this.title();
-      if (d('go') === 'brief') return this.briefing();
+      if (d('go') === 'brief') { toBriefing(w); this.saveCity(); return this.briefing(); }
       const sp = d('sp');
-      if (sp) { const r = s.roster.find((x) => x.id === sp)!; spendSkillPoint(r, t.closest<HTMLElement>('[data-stat]')!.dataset.stat as StatKey); this.persist(); return this.safehouse(tab); }
+      if (sp) return cmd({ c: 'skill', unit: +sp, stat: t.closest<HTMLElement>('[data-stat]')!.dataset.stat as StatKey });
       const fire = d('fire');
-      if (fire) { void ask('Let them go for good?', 'Fire').then((ok) => { if (ok) { s.roster = s.roster.filter((r) => r.id !== fire); this.persist(); this.safehouse(tab); } }); return; }
+      if (fire) { void ask('Let them go for good?', 'Fire').then((ok) => { if (ok) cmd({ c: 'fire', unit: +fire }); }); return; }
       const hire = d('hire');
-      if (hire) { const err = hireFromAd(s, hire); if (err) void notice(err); this.persist(); return this.safehouse(tab); }
-      const buy = d('buy') as VModel | undefined;
-      if (buy && s.cash >= VEHICLES[buy].price) { s.cash -= VEHICLES[buy].price; s.cars.push(buy); this.persist(); return this.safehouse(tab); }
-      const sell = d('sell');
-      if (sell !== undefined) { const m = s.cars[+sell]; s.cars.splice(+sell, 1); s.cash += Math.round(VEHICLES[m].price * 0.5); this.persist(); return this.safehouse(tab); }
+      if (hire) return cmd({ c: 'hire', ad: hire });
     };
-    $$<HTMLSelectElement>('select[data-gun]', this.screen).forEach((sel) => sel.onchange = () => {
-      const r = s.roster.find((x) => x.id === sel.dataset.gun)!;
-      const w = sel.value as WeaponId;
-      if (s.cash < WEAPONS[w].price) { void notice('Not enough cash.'); sel.value = r.weapon; return; }
-      s.cash -= WEAPONS[w].price; r.weapon = w; this.persist(); this.safehouse(tab);
-    });
+    $$<HTMLSelectElement>('select[data-gun]', this.screen).forEach((sel) => sel.onchange = () => cmd({ c: 'equip', unit: +sel.dataset.gun!, weapon: sel.value as WeaponId }));
   }
 
-  // ---------- briefing & crew selection ----------
+  // ---------- briefing ----------
   briefing() {
-    const s = this.save!;
-    const c = CHAPTERS[s.chapter];
-    const picked = new Set<string>(s.roster.filter((r) => !r.hero).slice(0, c.slots - 1).map((r) => r.id));
-    const render = () => {
-      const crew = s.roster.map((r) => {
-        const on = r.hero || picked.has(r.id);
-        return `<button class="pick ${on ? 'on' : ''} ${r.hero ? 'locked' : ''}" data-pick="${r.id}"><img class="pport" src="${this.rosterPort(r)}" data-rk="${r.hero ? 'nico' : r.id}" data-rn="${esc(r.name)}" alt=""><b>${esc(r.name)}</b><small>${esc(r.role)}${r.spec !== 'none' ? ' · ' + SPEC_INFO[r.spec].name : ''} · L${r.level}</small><small>${statStars(r.stats)}</small><small>${WEAPONS[r.weapon].name}</small></button>`;
-      }).join('');
-      const count = 1 + picked.size;
-      const cars = [...s.cars.slice(0, 3), ...c.gift];
-      this.show(`<div class="box wide briefing">
-        <div class="paper brief"><div class="mast"><small>Chapter ${c.num} of ${CHAPTERS.length} · ${esc(c.district)}</small><h2>${esc(c.title)}</h2></div>
-        <div class="brief-art" data-art="briefing-${c.id}"></div>
-        ${c.briefing.map((p) => `<p>${esc(p)}</p>`).join('')}
-        <div class="adsHead">Objectives</div><ul>${c.objectives.map((o) => `<li>${esc(o.text)}</li>`).join('')}</ul>
-        <p class="small">💡 ${esc(c.tip)}</p></div>
-        <h3>Choose your crew <span class="mute">${count}/${c.slots}</span></h3>
-        <div class="picks">${crew}</div>
-        <p class="mute">Cash: ${money(Math.max(s.cash, c.minCash))}${c.minCash > s.cash ? ' (Uncle Tommaso chipped in)' : ''} · Cars: ${cars.length ? cars.map((m) => VEHICLES[m].name).join(', ') : 'none'}${c.gift.length ? ' (includes a gift)' : ''}. You can also hire people during the chapter.</p>
-        <div class="row-btns">${s.completed.length ? '<button class="btn" data-go="safe">Back to the safehouse</button>' : '<button class="btn" data-go="title">Title screen</button>'}<button class="go" data-go="start">Start chapter</button></div></div>`, 'scroll');
-    };
-    render();
+    const w = this.world!;
+    const c = currentChapter(w);
+    if (!c) return this.ending();
+    const camp = w.s.camp!;
+    const fresh = !camp.started.includes(c.id);
+    const di = districtOfChapter(c.id);
+    const opens = fresh && !(((w.s.open ?? 0) >> di) & 1);
+    const crew = cityCrew(w).filter((u) => u.loc !== 'held');
+    const free = crew.filter((u) => u.loc !== 'jail');
+    const cars = w.s.vehicles.filter((v) => !v.dead && v.fam === 'P');
+    this.show(`<div class="box wide briefing">
+      <div class="paper brief"><div class="mast"><small>Chapter ${c.num} of ${CHAPTERS.length} · ${esc(DISTRICTS[di].name)}</small><h2>${esc(c.title)}</h2></div>
+      <div class="brief-art" data-art="briefing-${c.id}"></div>
+      ${c.briefing.map((p) => `<p>${esc(p)}</p>`).join('')}
+      <div class="adsHead">Objectives</div><ul>${c.objectives.map((o) => `<li>${esc(o.text)}</li>`).join('')}</ul>
+      <p class="small">💡 ${esc(c.tip)}</p></div>
+      ${opens ? `<p class="gold">${esc(DISTRICTS[di].name)} opens on the city map. Everything you hold elsewhere stays yours and keeps earning.</p>` : ''}
+      <h3>Your family <span class="mute">${free.length} free${crew.length > free.length ? `, ${crew.length - free.length} in jail` : ''}</span></h3>
+      <div class="picks">${crew.map((u) => `<div class="pick on ${u.hero ? 'locked' : ''}"><img class="pport" src="${this.unitPort(u)}" data-rk="${u.hero ? 'nico' : u.rosterId ?? 'x'}" data-rn="${esc(u.name)}" alt=""><b>${esc(u.name)}</b><small>${esc(u.role)}${u.spec !== 'none' ? ' · ' + SPEC_INFO[u.spec].name : ''} · L${u.level}</small><small>${statStars(u.stats)}</small><small>${WEAPONS[u.weapon].name}${u.loc === 'jail' ? ' · in jail' : ''}</small></div>`).join('')}</div>
+      <p class="mute">Cash: ${money(w.s.families.P.money)} · Cars: ${cars.length ? cars.map((v) => esc(v.name)).join(', ') : 'none'}${c.gift.length && fresh ? ` · A gift waits at the bakery: ${c.gift.length} car${c.gift.length > 1 ? 's' : ''}` : ''}. Everyone stays where you left them; you can hire more during the chapter.</p>
+      <div class="row-btns">${camp.settled.length ? '<button class="btn" data-go="safe">Back to the safehouse</button>' : '<button class="btn" data-go="title">Title screen</button>'}<button class="go" data-go="start">Start chapter</button></div></div>`, 'scroll');
     this.screen.onclick = (e) => {
-      const t = e.target as HTMLElement;
-      const p = t.closest<HTMLElement>('[data-pick]')?.dataset.pick;
-      if (p) {
-        const r = s.roster.find((x) => x.id === p)!;
-        if (r.hero) return;
-        if (picked.has(p)) picked.delete(p);
-        else if (1 + picked.size < c.slots) picked.add(p);
-        render();
-        return;
-      }
-      const g = t.closest<HTMLElement>('[data-go]')?.dataset.go;
+      const g = (e.target as HTMLElement).closest<HTMLElement>('[data-go]')?.dataset.go;
       if (g === 'safe') this.safehouse();
       if (g === 'title') this.title();
-      if (g === 'start') this.play(c, [...picked]);
+      if (g === 'start') {
+        activateChapter(w);
+        this.saveCity(true);
+        this.play(opens && c.num > 1 ? di : -1);
+      }
     };
   }
 
-  play(c: ChapterDef, crew: string[], resume?: WorldSave) {
-    const s = this.save!;
+  // ---------- a chapter in the running city ----------
+  /** `reveal`: a district that just opened (the camera shows it first); `fresh` false = resuming a save. */
+  play(reveal: number | false) {
+    const w = this.world!;
+    const c = currentChapter(w)!;
     this.hide();
-    const world = buildChapterWorld(c, s, crew);
-    if (resume) { try { world.restore(resume); } catch { store.removeItem(CHAPTER_KEY); } }
-    else store.removeItem(CHAPTER_KEY);
-    const saveNow = () => {
-      if (world.s.result) return '';
-      const hh = Math.floor(world.s.hour), mm = Math.floor((world.s.hour - hh) * 4) * 15;
-      const when = `day ${world.s.day}, ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-      try {
-        store.setItem(CHAPTER_KEY, JSON.stringify({ chapter: c.id, crew, when, world: world.save() } satisfies ChapterSave));
-        return `Saved (${when}).`;
-      } catch { return 'Could not save: the browser storage is full.'; }
-    };
+    const saved = readJson<CitySave>(CITY_KEY);
     // autosave: every half minute, and whenever the tab or app goes to the background or closes
     // (a phone can kill a backgrounded browser without warning)
-    const autosave = () => { if (this.game) saveNow(); };
+    const autosave = () => { if (this.game && !w.s.result) this.saveCity(); };
     const onHide = () => { if (document.visibilityState === 'hidden') autosave(); };
     const timer = window.setInterval(autosave, 30000);
     document.addEventListener('visibilitychange', onHide);
@@ -320,58 +366,93 @@ export class App {
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', autosave);
     };
-    const sess = new LocalSession(world);
+    const sess = new LocalSession(w);
+    const names = this.names();
     this.game = new Game(this.root, sess, {
-      title: `Chapter ${c.num}: ${c.title}`, subtitle: c.district, tip: c.tip, quitLabel: 'Save & quit',
-      onSave: saveNow,
-      names: (t: string) => personalize(t, s),
-      onQuit: () => { saveNow(); stopAutosave(); this.game?.destroy(); this.game = null; this.title(); },
+      title: `Chapter ${c.num}: ${c.title}`, subtitle: DISTRICTS[districtOfChapter(c.id)].name, tip: c.tip, quitLabel: 'Save & quit',
+      onSave: () => (w.s.result ? '' : this.saveCity()),
+      names: (t: string) => personalize(t, names),
+      city: { reveal: typeof reveal === 'number' && reveal >= 0 ? reveal : undefined, cam: reveal === false ? saved?.cam : undefined, advance: () => canAdvance(w) },
+      onQuit: () => { if (!w.s.result) this.saveCity(); stopAutosave(); this.game?.destroy(); this.game = null; this.world = null; this.title(); },
       onEnd: (won, text) => {
         stopAutosave();
-        store.removeItem(CHAPTER_KEY);
-        const rep = finishChapter(s, world, c);
-        this.persist();
-        this.game?.destroy();
-        this.game = null;
-        this.report(c, won, text, rep);
+        if (won) {
+          // pay out once, save the new state, then show the report
+          const rep = settleChapter(w);
+          this.saveCity();
+          this.game?.destroy(); this.game = null;
+          this.report(rep);
+        } else {
+          this.game?.destroy(); this.game = null;
+          this.lost(text);
+        }
       },
     });
     void this.game.start();
   }
 
-  report(c: ChapterDef, won: boolean, text: string, rep: ReturnType<typeof finishChapter>) {
-    const s = this.save!;
-    const last = won && s.chapter >= CHAPTERS.length;
+  report(rep: CityReport) {
+    const w = this.world!;
+    const camp = w.s.camp!;
+    const c = CHAPTERS.find((x) => x.id === rep.chapter)!;
+    const last = camp.phase === 'ended';
     this.show(`<div class="box">
-      <h1>${won ? (last ? 'Debt Paid' : 'Chapter Complete') : 'The End'}</h1>
+      <h1>${last ? 'Debt Paid' : 'Chapter Complete'}</h1>
       <div class="sub">Chapter ${c.num}: ${esc(c.title)}</div>
-      <div class="story">${won ? esc(OUTRO[c.id] ?? text) : esc(text)}</div>
-      ${won ? `<ul><li>Cash carried forward: ${money(s.cash)} (${rep.earned >= 0 ? '+' : ''}${money(rep.earned)}, incl. ${money(c.reward)} from friends of the family)</li>
+      <div class="story">${esc(OUTRO[c.id] ?? rep.text)}</div>
+      <ul><li>Cash: ${money(rep.money)} (${rep.earned >= 0 ? '+' : ''}${money(rep.earned)} during the chapter, ${money(rep.reward)} from friends of the family${rep.repaid ? `, ${money(rep.repaid)} of it paid back to Uncle Tommaso` : ''})</li>
+        <li>The family holds ${rep.businesses} business${rep.businesses === 1 ? '' : 'es'} bringing in about ${money(rep.perDay)} a day · ${rep.crew} people · ${rep.cars} car${rep.cars === 1 ? '' : 's'}</li>
         ${rep.xp.map((x) => `<li>${esc(x.name)}: +${x.xp} XP${rep.levelUps.find((l) => l.name === x.name) ? ` — <b class="gold">level ${rep.levelUps.find((l) => l.name === x.name)!.level}!</b>` : ''}</li>`).join('')}
         ${rep.dead.length ? `<li class="hot">Buried: ${rep.dead.map(esc).join(', ')}</li>` : ''}
-        ${rep.hired.length ? `<li>Joined the family: ${rep.hired.map(esc).join(', ')}</li>` : ''}</ul>` : ''}
-      <div class="row-btns">${won ? `<button class="go" data-go="next">${last ? 'Epilogue' : 'To the safehouse'}</button>` : `<button class="btn" data-go="title">Title screen</button><button class="go" data-go="retry">Try again</button>`}</div></div>`);
-    this.backdrop(won ? 'win' : 'lose', 0.85);
+        ${rep.hired.length ? `<li>Joined the family: ${rep.hired.map(esc).join(', ')}</li>` : ''}</ul>
+      <div class="row-btns"><button class="go" data-go="next">${last ? 'Epilogue' : 'To the safehouse'}</button></div></div>`);
+    this.backdrop('win', 0.85);
     this.screen.onclick = (e) => {
       const g = (e.target as HTMLElement).closest<HTMLElement>('[data-go]')?.dataset.go;
-      if (g === 'next') { if (last) this.ending(); else { refreshSafehouseAds(s); this.persist(); this.safehouse(); } }
-      if (g === 'retry') this.briefing();
-      if (g === 'title') this.title();
+      if (g === 'next') { if (last) this.ending(); else { toSafehouse(w); this.saveCity(); this.safehouse(); } }
     };
   }
 
-  /** Puts the current campaign into the Hall of Fame. */
+  /** A lost chapter: try again from where it started, or go back to the last save. */
+  lost(text: string) {
+    const c = currentChapter(this.world!)!;
+    const hasCp = !!readJson<CitySave>(CHECKPOINT_KEY);
+    this.show(`<div class="box">
+      <h1>The End</h1>
+      <div class="sub">Chapter ${c.num}: ${esc(c.title)}</div>
+      <div class="story">${esc(text)}</div>
+      <p class="mute">Try again puts the city back the way it was when the chapter began. Load last save goes back to the latest save before this happened.</p>
+      <div class="row-btns"><button class="btn" data-go="title">Title screen</button><button class="btn" data-go="load">Load last save</button>${hasCp ? '<button class="go" data-go="retry">Try again</button>' : ''}</div></div>`);
+    this.backdrop('lose', 0.85);
+    this.screen.onclick = (e) => {
+      const g = (e.target as HTMLElement).closest<HTMLElement>('[data-go]')?.dataset.go;
+      if (g === 'title') { this.world = null; this.title(); }
+      if (g === 'load') this.continueCity();
+      if (g === 'retry') {
+        const w = this.readCity(CHECKPOINT_KEY);
+        if (!w) { void notice('The chapter start could not be read.'); return; }
+        this.world = w;
+        this.saveCity();
+        this.play(-1);
+      }
+    };
+  }
+
+  /** Puts the current campaign into the Hall of Fame (once per campaign). */
   recordFame(won: boolean) {
-    const s = this.save;
-    if (!s) return;
-    const st = s.stats ?? { days: 0, kills: 0, lost: 0, earned: 0 };
-    const mult = s.difficulty === 'easy' ? 0.8 : s.difficulty === 'hard' ? 1.3 : 1;
-    const chapters = s.completed.length;
+    const w = this.world;
+    const camp = w?.s.camp;
+    if (!w || !camp || camp.fame) return;
+    const st = camp.stats;
+    const mult = w.difficulty === 'easy' ? 0.8 : w.difficulty === 'hard' ? 1.3 : 1;
+    const chapters = camp.settled.length;
     const score = Math.round((chapters * 1000 + st.earned / 5 + st.kills * 15 - st.lost * 60 - st.days * 5 + (won ? 2000 : 0)) * mult);
     const list = readFame();
-    list.push({ name: s.roster.find((r) => r.hero)?.name ?? 'Nico Corrado', family: s.familyName ?? 'Corrado', difficulty: DIFFICULTY[s.difficulty ?? 'normal'].name, chapters, days: st.days, kills: st.kills, lost: st.lost, earned: st.earned, score, date: new Date().toISOString().slice(0, 10), won });
+    list.push({ name: w.s.units.find((u) => u.hero && u.fam === 'P')?.name ?? 'Nico Corrado', family: camp.familyName ?? 'Corrado', difficulty: DIFFICULTY[w.difficulty].name, chapters, days: st.days, kills: st.kills, lost: st.lost, earned: st.earned, score, date: new Date().toISOString().slice(0, 10), won });
     list.sort((a, b) => b.score - a.score);
     store.setItem(FAME_KEY, JSON.stringify(list.slice(0, 10)));
+    camp.fame = true;
+    this.saveCity();
   }
   hallOfFame() {
     const list = readFame();
@@ -384,14 +465,15 @@ export class App {
   }
 
   ending() {
-    if (this.save && !this.save.lastReport?.chapter.endsWith('#fame')) { this.recordFame(true); if (this.save.lastReport) this.save.lastReport.chapter += '#fame'; this.persist(); }
+    this.recordFame(true);
     this.show(`<div class="box"><h1>Debt Paid</h1><div class="sub">Port Halloran has a new name to fear</div>
       <div class="story">Victor Kessler's chair is empty and his books are yours. On Foundry Street the bakery lights come back on, and the first loaf of the morning goes to the barber who talked.<br><br>Nobody calls it a robbery anymore.</div>
       <div class="row-btns"><button class="btn" data-go="title">Title screen</button><button class="go" data-go="turf">Play Turf War</button></div></div>`);
+    this.backdrop('win', 0.85);
     this.screen.onclick = (e) => {
       const g = (e.target as HTMLElement).closest<HTMLElement>('[data-go]')?.dataset.go;
       if (g === 'title') this.title();
-      if (g === 'turf') this.turfMenu();
+      if (g === 'turf') { if (import.meta.env.VITE_STATIC) void notice('Turf War needs the game server.'); else this.turfMenu(); }
     };
   }
 

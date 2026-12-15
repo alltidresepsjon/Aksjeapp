@@ -213,6 +213,8 @@ export function settleChapter(w: World): CityReport {
     u.xpGain = 0;
     if (u.level > lv) report.levelUps.push({ name: u.name, level: u.level });
   }
+  // a night's rest between chapters: the wounded who are free heal up
+  for (const u of s.units) if (u.fam === PLAYER && (u.loc === 'street' || u.loc === 'inside' || u.loc === 'car')) u.hp = u.maxHp;
   const crew = s.units.filter((u) => u.fam === PLAYER && u.loc !== 'dead' && !u.cop);
   report.money = Math.round(fam.money);
   report.businesses = s.buildings.filter((b) => b.owner === PLAYER && BTYPES[b.type].business && b.type !== 'hq').length;
@@ -235,29 +237,11 @@ export function settleChapter(w: World): CityReport {
 export function toSafehouse(w: World) { const c = w.s.camp!; if (c.phase === 'report') c.phase = 'safehouse'; }
 export function toBriefing(w: World) { const c = w.s.camp!; if (c.phase === 'safehouse' || c.phase === 'report') c.phase = 'briefing'; }
 
-/**
- * A goal that costs money the family cannot raise (no cash, nothing to sell): Uncle Tommaso advances the money
- * against the next chapter's reward. Once per chapter, and never more than that reward.
- */
-export function canAdvance(w: World): number {
-  const c = w.s.camp;
-  if (!c || c.phase !== 'mission') return 0;
-  const def = CHAPTERS[c.chapter];
-  if (!def || c.advanced.includes(def.id)) return 0;
-  const fam = w.s.families[PLAYER];
-  if (fam.money >= 250) return 0;
-  return Math.max(0, Math.min(def.reward, 600) - c.advance);
-}
+/** What Uncle Tommaso would lend now (see World.advanceOffer). */
+export function canAdvance(w: World): number { return w.advanceOffer(); }
 export function takeAdvance(w: World): number {
-  const amt = canAdvance(w);
-  if (!amt) return 0;
-  const c = w.s.camp!;
-  c.advance += amt;
-  c.advanced.push(CHAPTERS[c.chapter].id);
-  w.s.families[PLAYER].money += amt;
-  w.book(PLAYER, 'other', -amt);
-  w.news(`Uncle Tommaso lends the ${w.s.families[PLAYER].short}s $${amt}, "to be paid back from the next job"`, false, PLAYER);
-  return amt;
+  const amt = w.advanceOffer();
+  return amt && !w.command(PLAYER, { c: 'advance' }) ? amt : 0;
 }
 
 /** The family's people in the city: alive (on the street, inside, in a car, in jail or held), hero first. */

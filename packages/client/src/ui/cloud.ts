@@ -5,7 +5,7 @@
 import { store } from './storage';
 
 /** The keys that are synced: the campaign, the chapter in progress, settings and progress flags. */
-export const SYNCED = ['bg-campaign-v1', 'bg-chapter-v1', 'bg-halloffame-v1', 'bg-tutorial-done', 'bg-volume', 'bg-name'];
+export const SYNCED = ['bg-city-v2', 'bg-city-cp-v2', 'bg-campaign-v1', 'bg-chapter-v1', 'bg-halloffame-v1', 'bg-tutorial-done', 'bg-volume', 'bg-name'];
 
 interface Snap { exists: boolean; data(): { v?: string | null; t?: number } | undefined; metadata?: { fromCache?: boolean } }
 interface DocRef { get(): Promise<Snap>; set(d: unknown): Promise<void> }
