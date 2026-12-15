@@ -29,8 +29,12 @@ function evaluate(w: World, o: Objective): boolean {
       o.progress = `until day ${d.untilDay}, ${String(Math.floor(d.untilHour)).padStart(2, '0')}:00`;
       return reached(w, d.untilDay, d.untilHour);
     }
-    case 'kidnap': return !!s.flags['held:' + d.tag];
-    case 'interrogate': return !!s.flags['interrogated:' + d.tag];
+    case 'kidnap': case 'interrogate': {
+      const done = !!s.flags[(d.k === 'kidnap' ? 'held:' : 'interrogated:') + d.tag];
+      // a dead man tells no tales: fail the chapter instead of leaving the player stuck
+      if (!done && s.flags['killed:' + d.tag]) o.failed = true;
+      return done;
+    }
     case 'kill': return !!s.flags['killed:' + d.tag];
     case 'racket': {
       const n = owned.filter((b) => b.racket === d.kind).length;
@@ -61,6 +65,8 @@ function evaluate(w: World, o: Objective): boolean {
   return false;
 }
 
+const d0 = (o: Objective) => o.def.k;
+
 export function checkObjectives(w: World) {
   const s = w.s;
   if (s.result) return;
@@ -75,6 +81,7 @@ export function checkObjectives(w: World) {
       w.toast(PLAYER, `Objective complete: ${o.text}`);
       s.flags['obj:' + o.id] = 1;
     } else if (o.failed) {
+      if (!o.optional && (d0(o) === 'kidnap' || d0(o) === 'interrogate')) { w.lose('He is dead, and dead men do not talk. Keep him alive next time: weaken him, then grab him (and tell the driver to hold fire).'); return; }
       if (!o.optional) { w.lose(`You failed: ${o.text.toLowerCase()}. Without it the family's name means nothing on these streets.`); return; }
     }
   }

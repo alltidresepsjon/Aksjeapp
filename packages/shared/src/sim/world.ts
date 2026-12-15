@@ -1359,6 +1359,10 @@ export class World {
   hurt(t: Unit, dmg: number, by: Unit | null) {
     const s = this.s;
     if (s.families[t.fam]?.human && s.mode === 'campaign') dmg *= DIFFICULTY[this.difficulty].dmgTaken;
+    // kidnappers rough their man up; they never shoot to kill
+    // and nobody of ours kills a man the chapter needs alive
+    const wanted = !!t.tag && !!by && !!s.families[by.fam]?.human && s.objectives.some((o) => !o.done && o.def.k === 'kidnap' && o.def.tag === t.tag);
+    if (by && (wanted || (by.order.k === 'kidnap' && by.order.id === t.id))) dmg = Math.min(dmg, Math.max(0, t.hp - t.maxHp * 0.15));
     t.hp -= dmg;
     t.lastHurt = s.time;
     if (by) t.lastAttacker = by.id;
