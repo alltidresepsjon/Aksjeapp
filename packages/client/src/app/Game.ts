@@ -14,7 +14,7 @@ import { loadArtPack } from '../render/artPack';
 import { audio } from '../audio/Audio';
 import type { Session } from '../session/Session';
 import { $, $$, clock, el, esc, money, setHtml, statIcons } from '../ui/dom';
-import { portrait, statStars } from '../ui/portraits';
+import { packPortrait, portrait, statStars } from '../ui/portraits';
 
 export interface GameOptions {
   title: string;
@@ -431,7 +431,7 @@ export class Game {
     for (const u of order) { out.push(u); for (const m of crew.filter((x) => x.leader === u.id)) out.push(m); }
     for (const u of crew) if (!out.includes(u)) out.push(u);
     const html = out.map((u) => {
-      const custom = this.pack?.ui('portrait-' + (u.hero && v.mode === 'campaign' ? 'nico' : u.tag || u.rosterId || 'x'));
+      const custom = packPortrait(this.pack, u.hero && v.mode === 'campaign' ? 'nico' : u.tag || u.rosterId || 'x', u.name, true);
       const img = custom ?? portrait(u, fam.color);
       const hp = Math.max(0, u.hp / u.maxHp);
       const where = u.loc === 'jail' ? '⛓' : u.loc === 'car' ? '🚗' : u.loc === 'inside' ? '🏠' : '';

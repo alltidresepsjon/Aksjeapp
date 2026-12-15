@@ -28,9 +28,13 @@ const personPrefix = quote(/hver figurprompt:\n> \*(.+?)\*/);
 const carPrefix = quote(/hver bilprompt:\n> \*(.+?)\*/);
 const propPrefix = quote(/hver gjenstandsprompt:\n> \*(.+?)\*/);
 const texturePrefix = quote(/hver teksturprompt:\n> \*(.+?)\*/);
+const portraitPrefix = quote(/Felles setning:\n> \*(.+?)\*/);
+// menu pictures and portraits: the painting style without the sprite camera rules
+const paintStyle = `${style.split('CAMERA')[0].trim()}\n\nThis picture is a painting for the game's menus, not a game sprite: ignore any isometric camera rules and use a cinematic painted composition.`;
 // every table row of the form | `file.png` | prompt |
 const prompts = new Map();
-for (const m of doc.matchAll(/^\| `([\w-]+)\.png` \| (.+?) \|\s*$/gm)) prompts.set(m[1], m[2]);
+// (ui rows have an extra format column first: | `ui-x.png` | 16:9 | prompt |)
+for (const m of doc.matchAll(/^\| `([\w-]+)\.png` \| (.+?) \|\s*$/gm)) prompts.set(m[1], m[1].startsWith('ui-') && m[2].includes(' | ') ? m[2].slice(m[2].indexOf(' | ') + 3) : m[2]);
 
 if (args.includes('--list') || !args.length) {
   console.log([...prompts.keys()].join('\n'));
@@ -58,14 +62,18 @@ for (const name of args) {
   const backPrefix = 'A character sprite sheet of the SAME character SEEN FROM BEHIND, drawn four times side by side in a single row, evenly spaced, all the same size, all turned three-quarters AWAY from the viewer towards the TOP-LEFT (we see the back and a little of the right side, no face): (1) standing still, feet together; (2) mid-stride walking away: LEFT leg forward and RIGHT leg trailing, legs clearly apart; (3) mid-stride: RIGHT leg forward and LEFT leg trailing, the mirror opposite of pose 2; (4) aiming the weapon up-left, away from the viewer (unarmed people instead cower with arms up). Full body, feet on the same baseline, same size and proportions as the attached front sheet. Strict isometric view, no perspective.';
   const extra = backOf ? `\n\n${backPrefix}` : name.startsWith('building-') ? `\n\n${housePrefix}` : name.startsWith('person-') ? `\n\n${personPrefix}` : name.startsWith('car-') ? `\n\n${carPrefix}` : name.startsWith('prop-') ? `\n\n${propPrefix}` : name.startsWith('texture-') ? `\n\n${texturePrefix}` : '';
   // sheets of four poses and cars are wide pictures
-  const size = /^(person|car)-/.test(name) || name === 'prop-pavilion' || name === 'prop-motorboat' ? '1536x1024' : /^prop-(lamp|clock|tree|ferris|statue)/.test(name) ? '1024x1536' : '1024x1024';
+  const size = /^(person|car)-/.test(name) || /^ui-(title|safehouse|win|lose|lobby|briefing|button)/.test(name) || name === 'prop-pavilion' || name === 'prop-motorboat' ? '1536x1024' : /^prop-(lamp|clock|tree|ferris|statue)/.test(name) ? '1024x1536' : '1024x1024';
   // the rear view of a car is drawn from its front view so both show the same car
   const front = name.endsWith('-rear') ? join(out, name.replace(/-rear$/, '-front') + '.png') : null;
   const hasFront = front && (await readFile(front).then(() => true, () => false));
-  const plainBg = /^(building|person|car|icon|prop)-/.test(name) && !/image-1/.test(model)
+  const plainBg = (/^(building|person|car|icon|prop)-/.test(name) || name === 'ui-logo') && !/image-1/.test(model)
     ? '\n\nBACKGROUND: solid flat pure white (#FFFFFF) everywhere around the object. Do NOT draw a grey-and-white checkerboard or any transparency pattern.'
     : '';
-  const prompt = name.startsWith('texture-')
+  const prompt = name.startsWith('portrait-') || name === 'ui-tommaso'
+    ? `${paintStyle}\n\nNow draw: ${portraitPrefix} ${p}`
+    : name.startsWith('ui-')
+    ? `${paintStyle}\n\nNow draw: ${p}`
+    : name.startsWith('texture-')
     ? `Game texture for a painted 1928 seaside city: soft painterly brushwork, muted warm colours, subtle film grain.\n\nNow draw: ${p}${extra}`
     : `${style}\n\nNow draw: ${p}${extra}${plainBg}`;
   // gpt-image-1 can make a transparent background; newer models draw on plain white, which `npm run art` removes

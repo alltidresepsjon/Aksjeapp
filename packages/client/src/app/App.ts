@@ -13,7 +13,8 @@ import { Net, NetSession } from '../session/NetSession';
 import { audio } from '../audio/Audio';
 import { loadArtPack } from '../render/artPack';
 import { $, $$, el, esc, money } from '../ui/dom';
-import { portrait, stars, statStars } from '../ui/portraits';
+import { packPortrait, portrait, stars, statStars } from '../ui/portraits';
+import type { ArtPack } from '../render/artPack';
 
 const FAME_KEY = 'bg-halloffame-v1';
 interface FameEntry { name: string; family: string; difficulty: string; chapters: number; days: number; kills: number; lost: number; earned: number; score: number; date: string; won: boolean }
@@ -32,6 +33,11 @@ export class App {
   game: Game | null = null;
   screen: HTMLElement;
   net: Net | null = null;
+  /** The imported art, once loaded (portraits on the safehouse and briefing screens). */
+  private pack: ArtPack | null = null;
+  private rosterPort(r: { id: string; name: string; hero: boolean }) {
+    return packPortrait(this.pack, r.hero ? 'nico' : r.id, r.name, true) ?? portrait({ id: 0, name: r.name, hero: r.hero, boss: false, cop: false, fam: 'P' }, '#3fbf8a');
+  }
 
   /** Background picture for a screen, if one was imported. */
   private backdrop(name: string, dark = 0.8) {
@@ -44,6 +50,7 @@ export class App {
   constructor(private root: HTMLElement) {
     // imported textures for panels, paper and buttons become CSS variables
     void loadArtPack().then((p) => {
+      this.pack = p;
       const st = document.documentElement.style;
       for (const n of ['panel', 'paper', 'button']) { const u = p.ui(n); if (u) st.setProperty(`--ui-${n}`, `url(${u})`); }
     });
@@ -155,7 +162,7 @@ export class App {
         ? (['muscle', 'aim', 'charm', 'stealth'] as StatKey[]).map((k) => `<span class="st">${icons[k]}${stars(r.stats[k], k)}${r.stats[k] < 10 ? ` <button class="mini" data-sp="${r.id}" data-stat="${k}">+</button>` : ''}</span>`).join('')
         : statStars(r.stats);
       const guns = WEAPON_LIST.map((w) => `<option value="${w}" ${r.weapon === w ? 'selected' : ''}>${WEAPONS[w].name}${r.weapon === w ? '' : ` (${money(WEAPONS[w].price)})`}</option>`).join('');
-      return `<div class="rcard ${r.hero ? 'hero' : ''}"><img class="rport" src="${portrait({ id: 0, name: r.name, hero: r.hero, boss: false, cop: false, fam: 'P' }, '#3fbf8a')}" alt=""><div class="rtop"><b>${esc(r.name)}</b><span class="role">${esc(r.role)}${r.spec !== 'none' ? ' · ' + SPEC_INFO[r.spec].name : ''}</span></div>
+      return `<div class="rcard ${r.hero ? 'hero' : ''}"><img class="rport" src="${this.rosterPort(r)}" alt=""><div class="rtop"><b>${esc(r.name)}</b><span class="role">${esc(r.role)}${r.spec !== 'none' ? ' · ' + SPEC_INFO[r.spec].name : ''}</span></div>
         <div class="lvl">Level ${r.level} <div class="bars xp"><i style="width:${(100 * r.xp) / (r.level * XP_PER_LEVEL)}%"></i></div>${r.sp ? `<span class="gold">${r.sp} skill point${r.sp > 1 ? 's' : ''}</span>` : ''}</div>
         <div class="rstats">${stats}</div>
         <div class="rfoot"><select data-gun="${r.id}">${guns}</select><span class="mute">${r.wage ? money(r.wage) + '/day' : 'family'} · ${r.kills} kills</span>${r.hero ? '' : `<button class="mini red" data-fire="${r.id}">Fire</button>`}</div></div>`;
@@ -205,7 +212,7 @@ export class App {
     const render = () => {
       const crew = s.roster.map((r) => {
         const on = r.hero || picked.has(r.id);
-        return `<button class="pick ${on ? 'on' : ''} ${r.hero ? 'locked' : ''}" data-pick="${r.id}"><img class="pport" src="${portrait({ id: 0, name: r.name, hero: r.hero, boss: false, cop: false, fam: 'P' }, '#3fbf8a')}" alt=""><b>${esc(r.name)}</b><small>${esc(r.role)}${r.spec !== 'none' ? ' · ' + SPEC_INFO[r.spec].name : ''} · L${r.level}</small><small>${statStars(r.stats)}</small><small>${WEAPONS[r.weapon].name}</small></button>`;
+        return `<button class="pick ${on ? 'on' : ''} ${r.hero ? 'locked' : ''}" data-pick="${r.id}"><img class="pport" src="${this.rosterPort(r)}" alt=""><b>${esc(r.name)}</b><small>${esc(r.role)}${r.spec !== 'none' ? ' · ' + SPEC_INFO[r.spec].name : ''} · L${r.level}</small><small>${statStars(r.stats)}</small><small>${WEAPONS[r.weapon].name}</small></button>`;
       }).join('');
       const count = 1 + picked.size;
       const cars = [...s.cars.slice(0, 3), ...c.gift];

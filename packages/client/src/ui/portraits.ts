@@ -1,6 +1,19 @@
 // Small painted-style portraits drawn in code, one per person (replaced by imported portrait-*.png when present).
 
 import type { Unit } from '@bg/shared';
+import type { ArtPack } from '../render/artPack';
+
+/**
+ * An imported portrait when the art pack has one: the person's own (portrait-<key>), or for our own
+ * crew one of portrait-crew-1..6 picked from the name. Null when there is none.
+ */
+export function packPortrait(pack: ArtPack | null | undefined, key: string, name: string, crew: boolean): string | null {
+  if (!pack) return null;
+  const own = pack.ui('portrait-' + key);
+  if (own || !crew) return own;
+  const h = [...name].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  return pack.ui(`portrait-crew-${(h % 6) + 1}`) ?? pack.ui('portrait-crew-1');
+}
 
 const cache = new Map<string, string>();
 const SKIN = ['#e0b898', '#c89a78', '#9a6a4a', '#6a4a32', '#d8a888'];

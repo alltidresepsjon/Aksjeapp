@@ -193,8 +193,16 @@ Felles setning:
 | `portrait-seamus.png` | Seamus Doyle: heavy-set Irish boss, red beard, brown three-piece suit. |
 | `portrait-victor.png` | Victor Kessler: silver-haired crime lord, black tuxedo, dark red carnation. |
 | `portrait-dot.png` | Dot Okafor: sharp-eyed bookkeeper and fixer in her forties, spectacles, cloche hat. |
+| `portrait-lou.png` | Lou Brennan, the family bruiser: big broad-shouldered man in his thirties, broken nose, flat cap, rolled shirtsleeves and braces. |
+| `portrait-rosie.png` | Rosie Ricci, the family talker: quick-witted Italian-American woman of 28, dark bobbed hair, cloche hat, string of pearls, knowing smile. |
+| `portrait-crew-1.png` | A young Corrado family gunman: slick black hair, thin moustache, dark green suit, toothpick. |
+| `portrait-crew-2.png` | A grizzled older Corrado family soldier in his fifties: grey stubble, bowler hat, dark overcoat. |
+| `portrait-crew-3.png` | A Corrado family getaway driver: wiry young man, driving cap, leather gloves, cigarette behind the ear. |
+| `portrait-crew-4.png` | A Corrado family lookout: sharp young woman, beret, green coat with a fur collar, cool stare. |
+| `portrait-crew-5.png` | A heavy Corrado family muscle man: bald head, thick neck, dark green waistcoat, scarred knuckles raised. |
+| `portrait-crew-6.png` | A dapper Corrado family con man: pencil moustache, straw boater hat, cream suit with a green tie. |
 
-Vanlige gangstere uten eget portrett får et portrett tegnet i kode.
+Vanlige gangstere i familien uten eget portrett får et av `portrait-crew-1` til `-6`, valgt ut fra navnet. Andre får et portrett tegnet i kode.
 
 ## 4c. Gjenstander i byen og på stranden
 
