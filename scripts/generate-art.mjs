@@ -20,7 +20,10 @@ await mkdir(out, { recursive: true });
 
 const doc = await readFile(join(root, 'docs/grafikk-prompter.md'), 'utf8');
 const style = doc.split('## 1. Stilbeskrivelse')[1].split('```')[1].trim();
-const housePrefix = (doc.match(/Legg til denne setningen i hver huprompt:\n> \*(.+?)\*/) ?? [])[1] ?? '';
+const quote = (re) => (doc.match(re) ?? [])[1] ?? '';
+const housePrefix = quote(/hver huprompt:\n> \*(.+?)\*/);
+const personPrefix = quote(/hver figurprompt:\n> \*(.+?)\*/);
+const carPrefix = quote(/hver bilprompt:\n> \*(.+?)\*/);
 // every table row of the form | `file.png` | prompt |
 const prompts = new Map();
 for (const m of doc.matchAll(/^\| `([\w-]+)\.png` \| (.+?) \|\s*$/gm)) prompts.set(m[1], m[2]);
@@ -46,7 +49,12 @@ for (const name of args) {
   const p = prompts.get(name.replace(/\.png$/, ''));
   if (!p) { console.log(`  ✗ ${name}: no prompt in docs/grafikk-prompter.md`); continue; }
   const tpl = template(name, p);
-  const extra = name.startsWith('building-') ? `\n\n${housePrefix}` : '';
+  const extra = name.startsWith('building-') ? `\n\n${housePrefix}` : name.startsWith('person-') ? `\n\n${personPrefix}` : name.startsWith('car-') ? `\n\n${carPrefix}` : '';
+  // sheets of four poses and cars are wide pictures
+  const size = /^(person|car)-/.test(name) ? '1536x1024' : '1024x1024';
+  // the rear view of a car is drawn from its front view so both show the same car
+  const front = name.endsWith('-rear') ? join(out, name.replace(/-rear$/, '-front') + '.png') : null;
+  const hasFront = front && (await readFile(front).then(() => true, () => false));
   const prompt = `${style}\n\nNow draw: ${p}${extra}`;
   // gpt-image-1 can make a transparent background; newer models draw on plain white, which `npm run art` removes
   const transparent = /image-1/.test(model) && /^(building|person|car|icon)-/.test(name);
@@ -56,15 +64,23 @@ for (const name of args) {
     form.append('model', model);
     form.append('prompt', prompt);
     form.append('n', String(n));
-    form.append('size', '1024x1024');
+    form.append('size', size);
     form.append('quality', quality);
     if (transparent) form.append('background', 'transparent');
     form.append('image[]', new Blob([await readFile(join(root, 'docs/maler', tpl))], { type: 'image/png' }), tpl);
-    res = await fetch('https://api.openai.com/v1/images/edits', { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form });
+    if (hasFront) {
+      form.append('image[]', new Blob([await readFile(front)], { type: 'image/png' }), 'front.png');
+      form.set('prompt', prompt + '\n\nThe second attached image is the front view of this exact car: draw the SAME car (same model, proportions and details) seen from behind.');
+    }
+    for (let tries = 0; ; tries++) {
+      res = await fetch('https://api.openai.com/v1/images/edits', { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form });
+      if (res.status !== 429 || tries >= 4) break;
+      await new Promise((r) => setTimeout(r, 20000 * (tries + 1)));
+    }
   } else {
     res = await fetch('https://api.openai.com/v1/images/generations', {
       method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, prompt, n, size: '1024x1024', quality, ...(transparent ? { background: 'transparent' } : {}) }),
+      body: JSON.stringify({ model, prompt, n, size, quality, ...(transparent ? { background: 'transparent' } : {}) }),
     });
   }
   const j = await res.json();
