@@ -435,6 +435,8 @@ export class WorldRenderer {
     if (u.boss && u.tag) keys.push(u.tag);
     if (u.boss) keys.push(fam + '-boss');
     keys.push(fam);
+    // the player's family can be renamed on the start screen: it still wears the Corrado figures
+    if (!u.cop && (u.fam === 'P' || (u.fam === this.sess.fam && view.mode === 'campaign'))) keys.push('corrado');
     return keys;
   }
   private personName(u: Unit, view: ViewState): string | null {
