@@ -1,6 +1,6 @@
 // Draws the isometric city with PixiJS: ground, buildings, people, cars, lights, fog and effects.
 
-import { Application, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
+import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js';
 import {
   BTYPES, nightFactor, PathFinder, type Building, type FamId, type GameEvent, type MapData, type Unit, type Vehicle, type ViewState,
 } from '@bg/shared';
@@ -42,8 +42,41 @@ function walkFrame(us: USprite, x: number, y: number, walking: boolean): number 
   us.lx = x; us.ly = y;
   return walking ? WALK[Math.floor((us.walked ?? 0) / STRIDE) % WALK.length] : 0;
 }
-interface CarFrame { tex: Texture; ax: number; ay: number; s: number; flip: boolean; tintable: boolean }
-interface VSprite { root: Container; body: Sprite; key: string; frames: CarFrame[]; head: Sprite; seen: number; color?: number; shadow?: Graphics; sFace?: number; odo?: number; lx?: number; ly?: number; h?: number }
+interface CarFrame { tex: Texture; ax: number; ay: number; s: number; flip: boolean; tintable: boolean; halves?: [Texture, Texture] }
+
+/**
+ * A car drawn as two halves, each sorted on its own: a car is nearly two tiles long, so one depth for the whole
+ * car puts people standing by its nose or its boot on the wrong side of it.
+ */
+class CarBody {
+  readonly L = new Sprite();
+  readonly R = new Sprite();
+  constructor(parent: Container) { parent.addChild(this.L, this.R); }
+  /** k is the heading 0..7 (see carTex), x/y the screen point of the car's centre, d its depth (x + y). */
+  show(fr: CarFrame, k: number, x: number, y: number, d: number, tint: number) {
+    if (!fr.halves) {
+      const f = fr.tex.frame, cut = Math.round(f.width * fr.ax);
+      fr.halves = [
+        new Texture({ source: fr.tex.source, frame: new Rectangle(f.x, f.y, cut, f.height) }),
+        new Texture({ source: fr.tex.source, frame: new Rectangle(f.x + cut, f.y, f.width - cut, f.height) }),
+      ];
+    }
+    const sx = (fr.flip ? -1 : 1) * fr.s;
+    // the half on the right of the screen lies further along +x for cars running along x, further along -y for cars along y;
+    // nose-on and side-on views have both halves at the same depth
+    const right = k % 2 ? 0 : (k / 2) % 2 === 0 ? 0.5 : -0.5;
+    const [lt, rt] = fr.halves;
+    this.L.texture = lt; this.L.anchor.set(1, fr.ay);
+    this.R.texture = rt; this.R.anchor.set(0, fr.ay);
+    for (const sp of [this.L, this.R]) { sp.scale.set(sx, fr.s); sp.position.set(x, y); sp.tint = tint; }
+    // flipped, the left half of the picture is drawn on the right
+    this.L.zIndex = d + (fr.flip ? right : -right);
+    this.R.zIndex = d + (fr.flip ? -right : right);
+  }
+  set visible(v: boolean) { this.L.visible = v; this.R.visible = v; }
+  destroy() { this.L.destroy(); this.R.destroy(); }
+}
+interface VSprite { root: Container; body: CarBody; key: string; frames: CarFrame[]; head: Sprite; seen: number; color?: number; shadow?: Graphics; sFace?: number; odo?: number; lx?: number; ly?: number; h?: number }
 
 const CIV_COATS = [0x6a5a4a, 0x4a5a6a, 0x7a6a50, 0x5a4a5a, 0x3a4a3a, 0x8a7a6a, 0x5a5048, 0x6a4038];
 const CIV_CARS = [0x2a2a2a, 0x4a3a2a, 0x2a3a4a, 0x5a2a2a, 0x3a4a3a, 0xc9a23a, 0x2a2a3a];
@@ -220,17 +253,15 @@ export class WorldRenderer {
         const color = CIV_CARS[Math.floor(rnd() * CIV_CARS.length)];
         const frames = this.carTex('park-' + color, color, rnd() < 0.2 ? 'roadster' : 'sedan');
         const fr = frames[along * 2];
-        const sp = new Sprite(fr.tex);
-        this.applyCar(sp, fr, color, 0xffffff);
-        this.parked.push({ sp, fr, color });
+        const body = new CarBody(this.objects);
         const q = toScreen(cx, cy);
-        sp.position.set(q.x, q.y);
-        sp.zIndex = cx + cy;
-        this.objects.addChild(sp);
+        const park = { body, fr, k: along * 2, x: q.x, y: q.y, d: cx + cy, color };
+        body.show(fr, park.k, q.x, q.y, park.d, this.carTint(fr, color, 0xffffff));
+        this.parked.push(park);
       }
     }
   }
-  private parked: { sp: Sprite; fr: CarFrame; color: number }[] = [];
+  private parked: { body: CarBody; fr: CarFrame; k: number; x: number; y: number; d: number; color: number }[] = [];
   /** A street lamp: the imported picture when there is one (its lantern glows at night), otherwise the drawing. */
   private lampSprite(fallback: Texture, x: number, y: number): Sprite {
     const pp = packProp(this.pack, 'lamp', { h: 58 });
@@ -383,12 +414,8 @@ export class WorldRenderer {
     }
     return t;
   }
-  private applyCar(sp: Sprite, fr: CarFrame, color: number, ambient: number) {
-    sp.texture = fr.tex;
-    sp.anchor.set(fr.ax, fr.ay);
-    sp.scale.set((fr.flip ? -1 : 1) * fr.s, fr.s);
-    // imported cars are painted light grey so each family can colour them
-    sp.tint = fr.tintable ? mul(mix(color, 0xffffff, 0.25), ambient) : ambient;
+  private carTint(fr: CarFrame, color: number, ambient: number) {
+    return fr.tintable ? mul(mix(color, 0xffffff, 0.25), ambient) : ambient;
   }
   /** Imported character art for a unit, if the art pack has some. */
   private packPerson(u: Unit, view: ViewState): Texture[] | null {
@@ -621,7 +648,7 @@ export class WorldRenderer {
       if (f) { bs.flag.tint = mul(hex(f.color), ambient); bs.flag.skew.x = Math.sin(this.time * 3 + b.id) * 0.06; }
     }
     for (const s of this.props) s.tint = ambient;
-    for (const c of this.parked) this.applyCar(c.sp, c.fr, c.color, ambient);
+    for (const c of this.parked) c.body.show(c.fr, c.k, c.x, c.y, c.d, this.carTint(c.fr, c.color, ambient));
     for (const g of this.lampGlows) { g.alpha = nf * 0.75; g.visible = nf > 0.05; }
     for (const g of this.lampLits) { g.alpha = nf; g.visible = nf > 0.05; }
 
@@ -709,36 +736,38 @@ export class WorldRenderer {
     for (const v of view.vehicles) {
       const show = !v.dead && (v.fam === this.sess.fam || seen(v.x, v.y));
       let vs = this.vehicles.get(v.id);
-      if (!show) { if (vs) vs.root.visible = false; continue; }
+      if (!show) { if (vs) { vs.root.visible = false; vs.body.visible = false; } continue; }
       const f = view.families[v.fam];
       const color = f ? mix(hex(f.color), 0x1a1a1a, 0.45) : 0x2a2a2a;
       const key = `${v.model}-${v.fam}`;
       if (!vs || vs.key !== key) {
-        if (vs) vs.root.destroy({ children: true });
+        if (vs) { vs.root.destroy({ children: true }); vs.body.destroy(); }
         const frames = this.carTex(key, color, v.model);
         const root = new Container();
         const head = new Sprite(this.headTex);
         head.anchor.set(0.1, 0.5); head.blendMode = 'add'; head.scale.set(0.9, 0.9);
-        const body = new Sprite(frames[0].tex);
+        const body = new CarBody(this.objects);
         const shadow = new Graphics();
-        root.addChild(shadow, head, body);
+        root.addChild(shadow, head);
         this.objects.addChild(root);
         vs = { root, body, key, frames, head, seen: now, color, shadow };
         this.vehicles.set(v.id, vs);
       }
       vs.seen = now;
       vs.root.visible = true;
+      vs.body.visible = true;
       const p = this.sess.lerpPos(v.id, v.x, v.y);
       const sp = toScreen(p.x, p.y);
       vs.root.position.set(sp.x, sp.y);
-      vs.root.zIndex = p.x + p.y + 0.001;
+      // shadow and headlights lie on the road, under anyone standing next to the car
+      vs.root.zIndex = p.x + p.y - 1;
       // turn smoothly: the shown heading swings towards the car's real one through the in-between views
       const goal = v.face * 2;
       if (vs.h === undefined) vs.h = goal;
       const diff = ((goal - vs.h + 12) % 8) - 4;
       vs.h = (vs.h + Math.sign(diff) * Math.min(Math.abs(diff), dt * 11) + 8) % 8;
-      const fr = vs.frames[Math.round(vs.h) % 8] ?? vs.frames[0];
-      this.applyCar(vs.body, fr, vs.color ?? color, ambient);
+      const k = Math.round(vs.h) % 8;
+      const fr = vs.frames[k] ?? vs.frames[0];
       // a footprint shadow on the road along the car's heading, so it sits on the street instead of floating
       if (vs.shadow && vs.sFace !== v.face) {
         vs.sFace = v.face;
@@ -751,7 +780,8 @@ export class WorldRenderer {
       const moved = vs.lx === undefined ? 0 : Math.hypot(p.x - vs.lx, p.y - (vs.ly ?? p.y));
       vs.lx = p.x; vs.ly = p.y;
       vs.odo = (vs.odo ?? 0) + moved;
-      vs.body.y = moved > 0.002 ? -Math.abs(Math.sin(vs.odo * 5)) * 0.8 : 0;
+      const lift = moved > 0.002 ? -Math.abs(Math.sin(vs.odo * 5)) * 0.8 : 0;
+      vs.body.show(fr, k, sp.x, sp.y + lift, p.x + p.y + 0.001, this.carTint(fr, vs.color ?? color, ambient));
       vs.head.alpha = nf * 0.6;
       vs.head.visible = nf > 0.1;
       const dirv = [toScreen(1, 0), toScreen(0, 1), toScreen(-1, 0), toScreen(0, -1)][v.face];
@@ -763,7 +793,7 @@ export class WorldRenderer {
         this.sparks.push({ x: q.x, y: q.y - 6, vx: (Math.random() - 0.5) * 10, vy: -12 - Math.random() * 10, life: 0.9, max: 0.9, color: 0x9a9a98, size: 2.5 + Math.random() * 2.5, grav: -6 });
       }
     }
-    for (const [id, vs] of this.vehicles) if (vs.seen !== now) { vs.root.destroy({ children: true }); this.vehicles.delete(id); }
+    for (const [id, vs] of this.vehicles) if (vs.seen !== now) { vs.root.destroy({ children: true }); vs.body.destroy(); this.vehicles.delete(id); }
 
     this.syncAmbient(dt, view, ambient, seen);
     this.drawFx(dt, view, nf);
@@ -783,8 +813,8 @@ export class WorldRenderer {
           const frames = this.carTex('civ-' + color + (w.look === 5 ? 't' : ''), color, w.look === 5 ? 'taxi' : 'sedan');
           const root = new Container();
           const head = new Sprite(this.headTex); head.anchor.set(0.1, 0.5); head.blendMode = 'add';
-          const body = new Sprite(frames[0].tex);
-          root.addChild(head, body);
+          const body = new CarBody(this.objects);
+          root.addChild(head);
           this.objects.addChild(root);
           s = { root, body, key: 'c', frames, head, seen: 0, color } as VSprite;
         } else {
@@ -813,8 +843,10 @@ export class WorldRenderer {
         if (vs.h === undefined) vs.h = goal;
         const diff = ((goal - vs.h + 12) % 8) - 4;
         vs.h = (vs.h + Math.sign(diff) * Math.min(Math.abs(diff), dt * 11) + 8) % 8;
-        const fr = vs.frames[Math.round(vs.h) % 8] ?? vs.frames[0];
-        this.applyCar(vs.body, fr, vs.color ?? 0x2a2a2a, ambient);
+        const k = Math.round(vs.h) % 8;
+        const fr = vs.frames[k] ?? vs.frames[0];
+        vs.body.show(fr, k, sp.x, sp.y, w.x + w.y, this.carTint(fr, vs.color ?? 0x2a2a2a, ambient));
+        vs.body.visible = s.root.visible;
         const nf = nightFactor(view.hour);
         vs.head.alpha = nf * 0.5; vs.head.visible = nf > 0.1;
         const dirv = [toScreen(1, 0), toScreen(0, 1), toScreen(-1, 0), toScreen(0, -1)][w.dir];
