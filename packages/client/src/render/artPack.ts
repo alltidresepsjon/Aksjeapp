@@ -31,6 +31,13 @@ export interface BuildingPic { tex: Texture; lit: Texture | null; ax: number; fw
 const BASE = `${import.meta.env.BASE_URL}assets/graphics/`;
 let cached: Promise<ArtPack> | null = null;
 
+/** Loading progress listeners: (files loaded, files in all). */
+const progress = new Set<(done: number, total: number) => void>();
+export function onArtProgress(cb: (done: number, total: number) => void): () => void {
+  progress.add(cb);
+  return () => progress.delete(cb);
+}
+
 export function loadArtPack(): Promise<ArtPack> {
   if (!cached) cached = load();
   return cached;
@@ -46,8 +53,12 @@ async function load(): Promise<ArtPack> {
   if (m) {
     const all = [...Object.values(m.buildings), ...Object.values(m.people), ...Object.values(m.people).flatMap((e) => [e.back, e.aim, e.aimBack].filter((x): x is Entry => !!x)), ...Object.values(m.cars), ...Object.values(m.props ?? {}), ...Object.values(m.textures ?? {})];
     const files = all.flatMap((e) => (e.lit ? [e.file, e.lit] : [e.file]));
+    let done = 0;
+    for (const cb of progress) cb(0, files.length);
     await Promise.all(files.map(async (f) => {
       try { tex.set(f, await Assets.load<Texture>(BASE + f)); } catch { /* skip broken file */ }
+      done++;
+      for (const cb of progress) cb(done, files.length);
     }));
   }
   const pickEntry = (group: Record<string, Entry> | undefined, prefix: string, seed: number): Entry | null => {

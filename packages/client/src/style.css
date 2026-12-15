@@ -383,3 +383,13 @@ h4.sub { margin: 14px 0 6px; color: var(--gold); font-family: Limelight, serif; 
 .statstars .stars { letter-spacing: -1.5px; }
 @media (max-width: 380px) { .statstars { gap: 2px 4px; } .statstars .stars { font-size: 10px; } }
 .title .warn { color: #ffb0a0; font-size: 13px; margin: 10px 0 0; }
+
+/* loading screen */
+#loading { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 40%, #2a2016 0%, #0b0a08 70%); transition: opacity .4s; }
+#loading.out { opacity: 0; pointer-events: none; }
+#loading .ld-box { width: min(78vw, 360px); text-align: center; }
+#loading .ld-title { font-family: 'Limelight', serif; font-size: clamp(34px, 9vw, 54px); color: #e8c060; text-shadow: 0 2px 0 #000, 0 0 24px rgba(232,192,96,.25); }
+#loading .ld-sub { font-family: 'Old Standard TT', serif; font-style: italic; color: #c9b48a; letter-spacing: 3px; margin: 2px 0 26px; }
+#loading .ld-bar { height: 6px; border: 1px solid #6a5630; border-radius: 4px; overflow: hidden; background: #15120d; }
+#loading .ld-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #a07a2a, #e8c060); transition: width .2s; }
+#loading .ld-what { margin-top: 10px; font: 13px 'Libre Franklin', sans-serif; color: #9a8a6a; }
