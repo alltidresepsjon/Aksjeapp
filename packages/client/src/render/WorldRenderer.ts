@@ -82,6 +82,10 @@ interface VSprite { root: Container; body: CarBody; key: string; frames: CarFram
 const CIV_COATS = [0x6a5a4a, 0x4a5a6a, 0x7a6a50, 0x5a4a5a, 0x3a4a3a, 0x8a7a6a, 0x5a5048, 0x6a4038];
 const CIV_CARS = [0x2a2a2a, 0x4a3a2a, 0x2a3a4a, 0x5a2a2a, 0x3a4a3a, 0xc9a23a, 0x2a2a3a];
 
+/** The women among the game's own crew names (the names list in shared/data/names.ts). */
+const WOMEN = /^(Mae|Rosie|Dot|Ruby|Hattie|Nell|Lena|Irene|Ida|Viola|Lottie)\b/;
+const isWoman = (u: Unit) => WOMEN.test(u.name);
+
 export class WorldRenderer {
   root = new Container();
   private groundG: Graphics;
@@ -387,7 +391,7 @@ export class WorldRenderer {
     const f = view.families[u.fam];
     const color = f ? hex(f.color) : 0x888888;
     const coat = mix(color, 0x222222, 0.25);
-    const kind = u.boss || u.hero ? 'boss' : u.name.match(/^(Mae|Rosie|Dot|Ruby|Hattie|Nell|Lena|Irene|Ida|Viola|Lottie)\b/) ? 'woman' : 'gangster';
+    const kind = u.boss || u.hero ? 'boss' : isWoman(u) ? 'woman' : 'gangster';
     const skin = [0xe0b898, 0xc89a78, 0x9a6a4a, 0x6a4a32, 0xd8a888][u.id % 5];
     const hat = u.hero ? 0xd8d0c0 : u.boss ? 0x1a1a1a : mix(color, 0x101010, 0.6);
     return { key: `${u.fam}-${kind}-${u.id % 5}-${u.hero ? 1 : 0}`, look: { coat, hat, pants: 0x24242a, skin, kind } };
@@ -434,9 +438,12 @@ export class WorldRenderer {
     if (u.hero && view.mode === 'campaign') keys.push('nico');
     if (u.boss && u.tag) keys.push(u.tag);
     if (u.boss) keys.push(fam + '-boss');
+    // the player's family can be renamed on the start screen: it still wears the Corrado figures.
+    // The women of the crew wear the Corrado woman's figure, the men one of the two men's.
+    const ours = !u.cop && (u.fam === 'P' || (u.fam === this.sess.fam && view.mode === 'campaign') || fam === 'corrado');
+    if (ours && !u.hero && !u.boss) keys.push(isWoman(u) ? 'corrado-3' : `corrado-${1 + (u.id % 2)}`);
     keys.push(fam);
-    // the player's family can be renamed on the start screen: it still wears the Corrado figures
-    if (!u.cop && (u.fam === 'P' || (u.fam === this.sess.fam && view.mode === 'campaign'))) keys.push('corrado');
+    if (ours) keys.push('corrado');
     return keys;
   }
   private personName(u: Unit, view: ViewState): string | null {
