@@ -28,6 +28,7 @@ const personPrefix = quote(/hver figurprompt:\n> \*(.+?)\*/);
 const carPrefix = quote(/hver bilprompt:\n> \*(.+?)\*/);
 const propPrefix = quote(/hver gjenstandsprompt:\n> \*(.+?)\*/);
 const texturePrefix = quote(/hver teksturprompt:\n> \*(.+?)\*/);
+const iconPrefix = quote(/Felles setning til alle ikonene:\n> \*(.+?)\*/);
 const portraitPrefix = quote(/Felles setning:\n> \*(.+?)\*/);
 // menu pictures and portraits: the painting style without the sprite camera rules
 const paintStyle = `${style.split('CAMERA')[0].trim()}\n\nThis picture is a painting for the game's menus, not a game sprite: ignore any isometric camera rules and use a cinematic painted composition.`;
@@ -69,7 +70,9 @@ for (const name of args) {
   const plainBg = (/^(building|person|car|icon|prop)-/.test(name) || name === 'ui-logo') && !/image-1/.test(model)
     ? '\n\nBACKGROUND: solid flat pure white (#FFFFFF) everywhere around the object. Do NOT draw a grey-and-white checkerboard or any transparency pattern.'
     : '';
-  const prompt = name.startsWith('portrait-') || name === 'ui-tommaso'
+  const prompt = name.startsWith('icon-')
+    ? `${paintStyle}\n\nNow draw: ${iconPrefix.replace(/transparent background, /, '')} Motif: ${p}.${plainBg}`
+    : name.startsWith('portrait-') || name === 'ui-tommaso'
     ? `${paintStyle}\n\nNow draw: ${portraitPrefix} ${p}`
     : name.startsWith('ui-')
     ? `${paintStyle}\n\nNow draw: ${p}`

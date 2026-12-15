@@ -322,6 +322,11 @@ Felles setning til alle ikonene:
 | `icon-skip.png` | an hourglass with a moon and sun |
 | `icon-zoom-in.png` | a magnifying glass with a plus |
 | `icon-zoom-out.png` | a magnifying glass with a minus |
+| `icon-fire.png` | a pink dismissal slip pinned with a dagger |
+| `icon-close.png` | a padlock on a chained door |
+| `icon-hostage.png` | a pair of handcuffs |
+| `icon-clear.png` | an empty fedora brim with a small cross |
+| `icon-multi.png` | two fedoras overlapping with a small plus |
 
 ## Hvordan bildene tilpasses
 
