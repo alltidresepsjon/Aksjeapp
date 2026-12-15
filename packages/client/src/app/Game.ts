@@ -159,7 +159,8 @@ export class Game {
     this.vignette = new Sprite(Texture.from(vc));
     this.app.stage.addChild(this.rainG, this.vignette);
     // a small screen starts with the minimap folded
-    this.mmOpen = innerWidth >= 640 && innerHeight >= 300;
+    // on a phone the portraits need the room more than the minimap does; the Map button stays
+    this.mmOpen = innerWidth >= 900 || (innerWidth >= 640 && innerHeight >= 600);
     this.minimap = new Minimap(this.sess.map, this.sess, this.renderer, $('#mmhost', this.root), { width: this.mmWidth() });
     this.renderer.onEvent = (e, vis) => this.onEvent(e, vis);
     this.input = new Input(this.app.canvas, {
@@ -1207,7 +1208,7 @@ export class Game {
       const notes = [b.manager ? `manager ${esc(b.manager.name.split(' ')[0])}` : '', b.racket ? RACKETS[b.racket].name : '', b.burned ? 'burned' : '', contested ? '<span class="hot">under attack</span>' : ''].filter(Boolean).join(' · ');
       return `<div class="row biz" data-a="findb" data-id="${b.id}"><div class="dot" style="background:${own?.color ?? '#555'}"></div><div class="info"><b>${BTYPES[b.type].icon} ${esc(b.name)}</b><div class="stats">${esc(b.street)}${b.district !== undefined && b.district >= 0 && this.sess.map.districts?.length ? ` · ${esc(this.sess.map.districts[b.district])}` : ''} · ${own ? esc(own.short) : b.burned ? 'burned out' : 'independent'}${notes ? ' · ' + notes : ''}</div></div><div class="st">${inc ? money(inc) + '/day' : ''}<br><span class="gold">Find ◎</span></div></div>`;
     }).join('');
-    return `<div class="bizhead"><b>${mineCount} places</b> bring in about <b class="gold">${money(perDay)}</b> a day before wages.</div>
+    return `<div class="bizhead"><b>${mineCount} ${mineCount === 1 ? "place" : "places"}</b> ${mineCount === 1 ? "brings" : "bring"} in about <b class="gold">${money(perDay)}</b> a day before wages.</div>
       <div class="chips">${chips.map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-a="bizf" data-v="${k}">${esc(l)}</button>`).join('')}</div>
       ${rows || '<p class="mute center">Nothing here yet.</p>'}`;
   }
@@ -1327,7 +1328,7 @@ export class Game {
         const stance = us.every((u) => u.stance === us[0].stance) ? us[0].stance : '';
         const retreat = us.every((u) => u.retreat);
         label = us.length === 1 ? `${esc(us[0].name)} · L${us[0].level} · ${WEAPONS[us[0].weapon].name}` : `${us.length} selected`;
-        items = `<div class="seg">${STANCES.map((s) => `<button class="${stance === s.k ? 'on' : ''}" data-a="stance" data-v="${s.k}" title="${esc(s.hint)}">${s.label}</button>`).join('')}</div>
+        items = `<div class="seg">${STANCES.map((s) => `<button class="${stance === s.k ? 'on' : ''}" data-a="stance" data-v="${s.k}" title="${esc(s.hint)}" aria-label="${s.label}"><span class="lbl">${s.label}</span></button>`).join('')}</div>
           <button class="cb ${retreat ? 'on' : ''}" data-a="retreat" data-v="${retreat ? 0 : 1}" title="Fall back to the nearest of our buildings below 30% health">Flee</button>
           <button class="cb ${this.moreOpen ? 'on' : ''}" data-a="more" title="Patrol, guard, tail, kidnap, squads">More</button>
           <button class="cb x" data-a="none" title="Deselect (Esc)" aria-label="Deselect">×</button>`;

@@ -548,3 +548,15 @@ button, [data-a], [data-card], [data-tab] { touch-action: manipulation; -webkit-
 }
 
 @media (max-width: 900px) { .ui2 #paused { max-width: min(380px, calc(100vw - var(--goalw, 0px) - 80px)); } }
+
+/* touch targets: small buttons in the bars reach 44×44 with an invisible margin */
+.ui2 #hud button, .ui2 #speed button { position: relative; }
+.ui2 #hud button::after, .ui2 #speed button::after { content: ''; position: absolute; inset: -4px; }
+@media (pointer: coarse) {
+  .ui2 .mmbtns [data-z] { display: none; }
+  .ui2 .mmbtns button { height: 44px; }
+}
+@media (max-width: 700px) {
+  .ui2 #ctx .seg .lbl { display: none; }
+  .ui2 #ctx .seg button { min-width: 44px; }
+}
