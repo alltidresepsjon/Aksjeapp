@@ -486,6 +486,148 @@
   },
   "ui": {},
   "icons": {},
-  "props": {},
-  "textures": {}
+  "props": {
+    "prop-bandstand": {
+      "file": "props/prop-bandstand.png",
+      "w": 512,
+      "h": 776,
+      "lit": "props/prop-bandstand-lit.png"
+    },
+    "prop-barrels": {
+      "file": "props/prop-barrels.png",
+      "w": 256,
+      "h": 253,
+      "lit": "props/prop-barrels-lit.png"
+    },
+    "prop-bench": {
+      "file": "props/prop-bench.png",
+      "w": 256,
+      "h": 279,
+      "lit": "props/prop-bench-lit.png"
+    },
+    "prop-carousel": {
+      "file": "props/prop-carousel.png",
+      "w": 512,
+      "h": 690,
+      "lit": "props/prop-carousel-lit.png"
+    },
+    "prop-clock": {
+      "file": "props/prop-clock.png",
+      "w": 256,
+      "h": 928,
+      "lit": "props/prop-clock-lit.png"
+    },
+    "prop-crates": {
+      "file": "props/prop-crates.png",
+      "w": 256,
+      "h": 518,
+      "lit": "props/prop-crates-lit.png"
+    },
+    "prop-ferris-wheel": {
+      "file": "props/prop-ferris-wheel.png",
+      "w": 512,
+      "h": 894,
+      "lit": "props/prop-ferris-wheel-lit.png"
+    },
+    "prop-hydrant": {
+      "file": "props/prop-hydrant.png",
+      "w": 256,
+      "h": 407,
+      "lit": "props/prop-hydrant-lit.png"
+    },
+    "prop-lamp": {
+      "file": "props/prop-lamp.png",
+      "w": 256,
+      "h": 1334,
+      "lit": "props/prop-lamp-lit.png"
+    },
+    "prop-mailbox": {
+      "file": "props/prop-mailbox.png",
+      "w": 256,
+      "h": 471,
+      "lit": "props/prop-mailbox-lit.png"
+    },
+    "prop-motorboat": {
+      "file": "props/prop-motorboat.png",
+      "w": 512,
+      "h": 421,
+      "lit": "props/prop-motorboat-lit.png"
+    },
+    "prop-newsstand": {
+      "file": "props/prop-newsstand.png",
+      "w": 256,
+      "h": 310,
+      "lit": "props/prop-newsstand-lit.png"
+    },
+    "prop-pavilion": {
+      "file": "props/prop-pavilion.png",
+      "w": 512,
+      "h": 409,
+      "lit": "props/prop-pavilion-lit.png"
+    },
+    "prop-statue": {
+      "file": "props/prop-statue.png",
+      "w": 256,
+      "h": 600
+    },
+    "prop-trash": {
+      "file": "props/prop-trash.png",
+      "w": 256,
+      "h": 437
+    },
+    "prop-tree-1": {
+      "file": "props/prop-tree-1.png",
+      "w": 256,
+      "h": 340
+    },
+    "prop-tree-2": {
+      "file": "props/prop-tree-2.png",
+      "w": 256,
+      "h": 379,
+      "lit": "props/prop-tree-2-lit.png"
+    },
+    "prop-tree-3": {
+      "file": "props/prop-tree-3.png",
+      "w": 256,
+      "h": 495,
+      "lit": "props/prop-tree-3-lit.png"
+    }
+  },
+  "textures": {
+    "texture-asphalt": {
+      "file": "textures/texture-asphalt.png",
+      "w": 512,
+      "h": 512
+    },
+    "texture-cobbles": {
+      "file": "textures/texture-cobbles.png",
+      "w": 512,
+      "h": 512
+    },
+    "texture-grass": {
+      "file": "textures/texture-grass.png",
+      "w": 512,
+      "h": 512
+    },
+    "texture-planks": {
+      "file": "textures/texture-planks.png",
+      "w": 512,
+      "h": 512
+    },
+    "texture-sand": {
+      "file": "textures/texture-sand.png",
+      "w": 512,
+      "h": 512
+    },
+    "texture-sidewalk": {
+      "file": "textures/texture-sidewalk.png",
+      "w": 512,
+      "h": 512
+    },
+    "texture-water": {
+      "file": "textures/texture-water.png",
+      "w": 512,
+      "h": 512
+    }
+  }
 }

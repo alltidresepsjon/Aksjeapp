@@ -135,8 +135,8 @@ export function buildOutskirts(map: MapData, pack: ArtPack | null = null): Outsk
       objects.push({ sprite: ds, depth, lit: dl });
     }
   };
-  place('ferris-wheel', { h: 240 }, px + 1.5, py1 - 2, px + py1 + 50, ferrisWheel);
-  place('carousel', { w: 120 }, px + 1.5, py0 + 7.2, px + py0 + 7.2 + 50, null);
+  place('ferris-wheel', { h: 210 }, px + 1.5, py1 - 1.6, px + py1 + 50, ferrisWheel);
+  place('carousel', { w: 100 }, px + 1.5, py0 + 7.4, px + py0 + 7.4 + 50, null);
   place('pavilion', { w: 180 }, px + 1.5, py0 + 3.5, px + py0 + 5 + 50, pavilion);
   }
 

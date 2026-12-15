@@ -88,12 +88,12 @@ async function load(): Promise<ArtPack> {
     car: (model, view) => pick(m?.cars, `${model}-${view}`, 0),
     ui: (name) => (m?.ui[name] ? BASE + m.ui[name].file : null),
     prop: (name, seed = 0) => {
-      const e = pickEntry(m?.props, name, seed);
+      const e = pickEntry(m?.props, 'prop-' + name, seed);
       const t = e ? tex.get(e.file) : null;
       return e && t ? { tex: t, lit: e.lit ? tex.get(e.lit) ?? null : null } : null;
     },
     texture: (name) => {
-      const e = m?.textures?.[name];
+      const e = m?.textures?.['texture-' + name];
       const t = e ? tex.get(e.file) : null;
       if (!t) return null;
       t.source.style.addressMode = 'repeat';
