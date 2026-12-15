@@ -148,6 +148,28 @@ function bbox(data, w, h) {
   return x1 < 0 ? null : { left: x0, top: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
 }
 
+/** Clears pockets of plain white background trapped between legs and arms (the border flood fill can't reach them). */
+function clearWhitePockets(data, w, h, minSize = 40) {
+  const white = (k) => { const i = k * 4; return data[i + 3] > 200 && data[i] > 246 && data[i + 1] > 246 && data[i + 2] > 246; };
+  const seen = new Uint8Array(w * h);
+  for (let start = 0; start < w * h; start++) {
+    if (seen[start] || !white(start)) continue;
+    const stack = [start], comp = [];
+    seen[start] = 1;
+    while (stack.length) {
+      const k = stack.pop(); comp.push(k);
+      const x = k % w, y = (k - x) / w;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const nk = ny * w + nx;
+        if (!seen[nk] && white(nk)) { seen[nk] = 1; stack.push(nk); }
+      }
+    }
+    if (comp.length >= minSize) for (const k of comp) data[k * 4 + 3] = 0;
+  }
+}
+
 /** Keeps the figure in one pose cell and clears stray bits of the neighbouring poses (a hand, a gun barrel). */
 function keepFigure(data, w, h) {
   const label = new Int32Array(w * h).fill(-1);
@@ -230,6 +252,7 @@ async function main() {
     let { data, info } = await img.raw().toBuffer({ resolveWithObject: true });
     const removed = t.keepBg ? false : removeBackground(data, info.width, info.height);
     if (!t.keepBg) defringe(data, info.width, info.height);
+    if (t.cat === 'people' && removed) { clearWhitePockets(data, info.width, info.height); defringe(data, info.width, info.height); }
     if (t.cat === 'people' && info.width / info.height >= 1.3) {
       const r = await importSheet(data, info.width, info.height, name, t.height);
       if (!r) { console.warn(`  ! ${f}: could not find four poses`); continue; }
