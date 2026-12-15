@@ -953,37 +953,37 @@
     "prop-fallen-civilian": {
       "file": "props/prop-fallen-civilian.png",
       "w": 256,
-      "h": 142,
+      "h": 146,
       "lit": "props/prop-fallen-civilian-lit.png"
     },
     "prop-fallen-corrado": {
       "file": "props/prop-fallen-corrado.png",
       "w": 256,
-      "h": 168,
+      "h": 180,
       "lit": "props/prop-fallen-corrado-lit.png"
     },
     "prop-fallen-doyle": {
       "file": "props/prop-fallen-doyle.png",
       "w": 256,
-      "h": 206,
+      "h": 216,
       "lit": "props/prop-fallen-doyle-lit.png"
     },
     "prop-fallen-kessler": {
       "file": "props/prop-fallen-kessler.png",
       "w": 256,
-      "h": 173,
+      "h": 158,
       "lit": "props/prop-fallen-kessler-lit.png"
     },
     "prop-fallen-moretti": {
       "file": "props/prop-fallen-moretti.png",
       "w": 256,
-      "h": 179,
+      "h": 154,
       "lit": "props/prop-fallen-moretti-lit.png"
     },
     "prop-fallen-police": {
       "file": "props/prop-fallen-police.png",
       "w": 256,
-      "h": 182,
+      "h": 191,
       "lit": "props/prop-fallen-police-lit.png"
     },
     "prop-ferris-wheel": {
