@@ -1,6 +1,6 @@
 // A* path finding on the walkable tile grid, with line-of-sight smoothing.
 
-import { TILE_LOT } from '../constants';
+import { PERIOD, ROAD, TILE_LOT, TILE_ROAD } from '../constants';
 import type { Pt } from '../types';
 import { walkable, type MapData } from './mapgen';
 
@@ -150,6 +150,88 @@ export class PathFinder {
       out.push(cells[j]);
       anchor = cells[j];
       i = j + 1;
+    }
+    return out;
+  }
+
+  /**
+   * A route for a car: only on road tiles, straight along the streets with as few turns as possible,
+   * driving in the right-hand lane. Returns the corner points. Falls back to find() off the street grid.
+   */
+  findRoad(start: Pt, goal: Pt): Pt[] {
+    const { w, h, tiles } = this.map;
+    const road = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && tiles[y * w + x] === TILE_ROAD;
+    const snap = (p: Pt): Pt | null => {
+      const tx = Math.floor(p.x), ty = Math.floor(p.y);
+      if (road(tx, ty)) return { x: tx, y: ty };
+      for (let r = 1; r <= 3; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (road(tx + dx, ty + dy)) return { x: tx + dx, y: ty + dy };
+      return null;
+    };
+    const s = snap(start), g = snap(goal);
+    if (!s || !g) return this.find(start, goal);
+    if (s.x === g.x && s.y === g.y) return [{ x: goal.x, y: goal.y }];
+    // Dijkstra over (tile, heading) so that turning costs extra: cars keep to one lane and turn at crossings
+    const D = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+    const n = w * h * 4;
+    const cost = new Float32Array(n).fill(Infinity);
+    const prev = new Int32Array(n).fill(-1);
+    const heap = new Heap();
+    for (let d = 0; d < 4; d++) { const i = (s.y * w + s.x) * 4 + d; cost[i] = 0; heap.push(i, 0); }
+    let end = -1, iter = 0;
+    while (heap.size && iter++ < 60000) {
+      const cur = heap.pop();
+      const c = cost[cur];
+      const cell = (cur / 4) | 0, cd = cur % 4;
+      const cx = cell % w, cy = (cell / w) | 0;
+      if (cx === g.x && cy === g.y) { end = cur; break; }
+      for (let d = 0; d < 4; d++) {
+        if (d === (cd + 2) % 4 && c > 0) continue; // no U-turns mid-route
+        const nx = cx + D[d][0], ny = cy + D[d][1];
+        if (!road(nx, ny)) continue;
+        const ni = (ny * w + nx) * 4 + d;
+        const nc = c + 1 + (d !== cd && c > 0 ? 2.5 : 0);
+        if (nc < cost[ni]) { cost[ni] = nc; prev[ni] = cur; heap.push(ni, nc); }
+      }
+    }
+    if (end < 0) return this.find(start, goal);
+    const steps: { x: number; y: number; d: number }[] = [];
+    for (let i = end; i !== -1 && prev[i] !== -1; i = prev[i]) { const cell = (i / 4) | 0; steps.push({ x: cell % w, y: (cell / w) | 0, d: i % 4 }); }
+    steps.reverse();
+    // straight runs between turns
+    const runs: { d: number; to: { x: number; y: number } }[] = [];
+    for (const st of steps) {
+      const last = runs[runs.length - 1];
+      if (last && last.d === st.d) last.to = st; else runs.push({ d: st.d, to: st });
+    }
+    // lane line for a run: on a standard two-tile street, the tile on the driver's right; otherwise the tile itself
+    const lane = (d: number, t: { x: number; y: number }) => {
+      const horiz = d % 2 === 0;
+      const c = horiz ? t.y : t.x;
+      const off = ((c % PERIOD) + PERIOD) % PERIOD;
+      if (off >= ROAD) return c + 0.5;
+      const band = c - off; // first tile of the street
+      // heading +x: right is +y; -x: -y; +y: right is -x; -y: +x
+      const right = d === 0 || d === 3 ? 1 : 0;
+      return band + right + 0.5;
+    };
+    const out: Pt[] = [];
+    const L = runs.map((r) => lane(r.d, r.to));
+    // leave the kerb a little way down the first run, not sideways
+    const r0 = runs[0];
+    const along0 = r0.d % 2 === 0 ? start.x + D[r0.d][0] * 0.9 : start.y + D[r0.d][1] * 0.9;
+    for (let k = 0; k < runs.length; k++) {
+      const r = runs[k], horiz = r.d % 2 === 0;
+      if (k === 0) {
+        const endAlong = runs.length > 1 ? (horiz ? L[1] : L[1]) : (horiz ? goal.x : goal.y);
+        const a = (endAlong - along0) * D[r.d][horiz ? 0 : 1] > 0 ? along0 : horiz ? start.x : start.y;
+        out.push(horiz ? { x: a, y: L[0] } : { x: L[0], y: a });
+      }
+      if (k < runs.length - 1) {
+        // the corner where this lane meets the next one
+        out.push(horiz ? { x: L[k + 1], y: L[k] } : { x: L[k], y: L[k + 1] });
+      } else {
+        out.push(horiz ? { x: goal.x, y: L[k] } : { x: L[k], y: goal.y });
+      }
     }
     return out;
   }

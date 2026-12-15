@@ -43,7 +43,7 @@ function walkFrame(us: USprite, x: number, y: number, walking: boolean): number 
   return walking ? WALK[Math.floor((us.walked ?? 0) / STRIDE) % WALK.length] : 0;
 }
 interface CarFrame { tex: Texture; ax: number; ay: number; s: number; flip: boolean; tintable: boolean }
-interface VSprite { root: Container; body: Sprite; key: string; frames: CarFrame[]; head: Sprite; seen: number; color?: number }
+interface VSprite { root: Container; body: Sprite; key: string; frames: CarFrame[]; head: Sprite; seen: number; color?: number; shadow?: Graphics; sFace?: number; odo?: number; lx?: number; ly?: number }
 
 const CIV_COATS = [0x6a5a4a, 0x4a5a6a, 0x7a6a50, 0x5a4a5a, 0x3a4a3a, 0x8a7a6a, 0x5a5048, 0x6a4038];
 const CIV_CARS = [0x2a2a2a, 0x4a3a2a, 0x2a3a4a, 0x5a2a2a, 0x3a4a3a, 0xc9a23a, 0x2a2a3a];
@@ -709,9 +709,10 @@ export class WorldRenderer {
         const head = new Sprite(this.headTex);
         head.anchor.set(0.1, 0.5); head.blendMode = 'add'; head.scale.set(0.9, 0.9);
         const body = new Sprite(frames[0].tex);
-        root.addChild(head, body);
+        const shadow = new Graphics();
+        root.addChild(shadow, head, body);
         this.objects.addChild(root);
-        vs = { root, body, key, frames, head, seen: now, color };
+        vs = { root, body, key, frames, head, seen: now, color, shadow };
         this.vehicles.set(v.id, vs);
       }
       vs.seen = now;
@@ -722,6 +723,19 @@ export class WorldRenderer {
       vs.root.zIndex = p.x + p.y + 0.001;
       const fr = vs.frames[v.face] ?? vs.frames[0];
       this.applyCar(vs.body, fr, vs.color ?? color, ambient);
+      // a footprint shadow on the road along the car's heading, so it sits on the street instead of floating
+      if (vs.shadow && vs.sFace !== v.face) {
+        vs.sFace = v.face;
+        const along = v.face % 2 === 0 ? [0.95, 0] : [0, 0.95], side = v.face % 2 === 0 ? [0, 0.42] : [0.42, 0];
+        const c = (a: number, b: number) => toScreen(along[0] * a + side[0] * b, along[1] * a + side[1] * b);
+        const pts = [c(1, 1), c(1, -1), c(-1, -1), c(-1, 1)];
+        vs.shadow.clear().poly(pts.flatMap((q) => [q.x, q.y + 2])).fill({ color: 0x000000, alpha: 0.32 });
+      }
+      // a little suspension bounce while moving
+      const moved = vs.lx === undefined ? 0 : Math.hypot(p.x - vs.lx, p.y - (vs.ly ?? p.y));
+      vs.lx = p.x; vs.ly = p.y;
+      vs.odo = (vs.odo ?? 0) + moved;
+      vs.body.y = moved > 0.002 ? -Math.abs(Math.sin(vs.odo * 5)) * 0.8 : 0;
       vs.head.alpha = nf * 0.6;
       vs.head.visible = nf > 0.1;
       const dirv = [toScreen(1, 0), toScreen(0, 1), toScreen(-1, 0), toScreen(0, -1)][v.face];

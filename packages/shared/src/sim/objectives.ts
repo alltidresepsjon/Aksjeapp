@@ -139,7 +139,7 @@ export function runScript(w: World) {
             left = left.slice(VEHICLES.sedan.seats);
             for (const u of group) w.board(u, v);
             const tgt = w.byTag(a.tag)[0];
-            if (tgt) v.path = w.pf.find(v, tgt.door);
+            if (tgt) v.path = w.pf.findRoad(v, tgt.door);
             s.flags['autoexit:' + v.id] = 1;
           }
         }

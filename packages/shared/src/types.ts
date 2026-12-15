@@ -170,6 +170,8 @@ export interface Vehicle {
   route: { from: number; to: number; stage: number; wait: number } | null;
   dead: boolean;
   driveBy: boolean;
+  /** Current speed in tiles per second: cars speed up, slow for corners and brake before stopping. */
+  spd?: number;
 }
 
 export interface Payroll { precinct: number; hall: number; judge: number }

@@ -109,7 +109,7 @@ export class Game {
           <section class="pane" id="p-goals"></section>
         </aside>
       </main>
-      <div id="overlay"></div>
+      <div id="overlay" data-a="backdrop"></div>
     </div>`);
     host.appendChild(this.root);
   }
@@ -309,6 +309,8 @@ export class Game {
   }
   private onTap(x: number, y: number, shift: boolean) {
     audio.unlock();
+    // an open message log closes on any tap on the map
+    if (this.logOpen) { this.toggleLog(false); return; }
     const hit = this.renderer.pick(x, y);
     const v = this.sess.view();
     if (this.mode === 'tail') {
@@ -475,6 +477,8 @@ export class Game {
     else if (e.key === 'n' || e.key === 'N') this.sess.skip();
     else if (e.key === 'a' || e.key === 'A') this.selectAll();
     else if (e.key === 'h' || e.key === 'H') this.findHero();
+    else if (e.key === 'Escape' && $('#overlay', this.root).innerHTML) { $('#overlay', this.root).innerHTML = ''; if (this.sess.paused && !this.sess.isNet) this.sess.togglePause(); }
+    else if (e.key === 'Escape' && this.logOpen) this.toggleLog(false);
     else if (e.key === 'Escape') { if (this.mode !== 'none') this.setMode('none'); else if (this.sel.size || this.selBuilding >= 0 || this.selVehicle >= 0) { this.sel.clear(); this.selBuilding = -1; this.selVehicle = -1; } else this.menu(); this.refresh(true); }
     const step = 60;
     if (e.key === 'ArrowLeft') this.renderer.panBy(step, 0);
@@ -622,7 +626,7 @@ export class Game {
       case 'lawyer': this.cmd({ c: 'lawyer', unit: id }); return;
       case 'rumor': this.cmd({ c: 'rumor', fam: t.dataset.v! }); return;
       case 'ptab': this.paperTab = t.dataset.v!; break;
-      case 'act': this.cmd({ c: 'act', units, b: this.selBuilding, act: t.dataset.v as Act, arg: t.dataset.arg }); return;
+      case 'act': this.cmd({ c: 'act', units, b: this.selBuilding, act: t.dataset.v as Act, arg: t.dataset.arg }); if (units.length) { this.selBuilding = -1; break; } return;
       case 'manager': this.cmd({ c: 'manager', b: this.selBuilding, idx: id }); return;
       case 'fireManager': this.cmd({ c: 'fireManager', b: this.selBuilding }); return;
       case 'guard': this.cmd({ c: 'hireGuard', b: this.selBuilding }); return;
@@ -636,9 +640,10 @@ export class Game {
       case 'stopRoute': this.cmd({ c: 'stopRoute', v: this.selVehicle }); return;
       case 'hostage': this.cmd({ c: 'hostage', unit: id, what: t.dataset.v as 'interrogate' }); return;
       case 'closeCard': this.selBuilding = -1; break;
-      case 'walk': { const b = v.buildings[this.selBuilding]; if (b) this.cmd({ c: 'move', units, x: b.door.x, y: b.door.y }); return; }
+      case 'walk': { const b = v.buildings[this.selBuilding]; if (b) this.cmd({ c: 'move', units, x: b.door.x, y: b.door.y }); this.selBuilding = -1; break; }
       case 'goto': { const b = v.buildings[id]; if (b) { this.renderer.centerOnTile(b.door.x, b.door.y); this.selBuilding = id; } break; }
-      case 'resume': $('#overlay', this.root).innerHTML = ''; if (this.sess.paused && !this.sess.isNet) this.sess.togglePause(); return;
+      case 'backdrop': // only a tap outside the dialog closes it
+      case 'resume': if (a === 'backdrop' && t !== e.target) return; $('#overlay', this.root).innerHTML = ''; if (this.sess.paused && !this.sess.isNet) this.sess.togglePause(); return;
       case 'quit': $('#overlay', this.root).innerHTML = ''; this.opts.onQuit(); return;
       case 'vol': return;
       case 'help': this.help(); return;
@@ -680,6 +685,8 @@ export class Game {
     this.arrows(v);
     this.tutorial(v);
     this.card(v);
+    const bar = $('#selbar', this.root), card = $('#card', this.root);
+    card.style.bottom = bar.classList.contains('show') && card.classList.contains('show') ? `${bar.offsetHeight + 20}px` : '';
     const affordable = v.ads.filter((a) => a.fee <= fam.money).length;
     const badge = $('#adBadge', this.root);
     badge.textContent = affordable ? String(affordable) : '';
@@ -735,7 +742,7 @@ export class Game {
     const p = this.pack;
     if (!p) return;
     const map: Record<string, string> = { retreat: 'flee', kidnap: 'kidnap', manager: 'manager', guard: 'guard', racket: 'racket', buyCar: 'car', cargo: 'cargo', driveBy: 'driveby', exit: 'exit', route: 'route', walk: 'walk', hire: 'hire', bail: 'bail', fireManager: 'fire', closeRacket: 'close', hostage: 'hostage', all: 'all', none: 'clear', multi: 'multi' };
-    for (const b of $$<HTMLElement>('button:not([data-ic-done])', this.root)) {
+    for (const b of $$<HTMLElement>('button:not([data-ic-done]):not(.x)', this.root)) {
       const d = b.dataset;
       const name = d.a === 'act' || d.a === 'stance' || d.a === 'hostage' ? d.v : d.a ? map[d.a] : d.tool ?? d.tab ?? (d.sp === '0' ? 'pause' : d.sp === 'skip' ? 'skip' : d.z === 'in' ? 'zoom-in' : d.z === 'out' ? 'zoom-out' : undefined);
       b.dataset.icDone = '1';
@@ -991,13 +998,19 @@ export class Game {
           <button class="btn ${c.driveBy ? 'gold' : ''}" data-a="driveBy" data-v="${c.driveBy ? 0 : 1}" title="Passengers shoot from the windows">Drive-by ${c.driveBy ? 'ON' : 'OFF'}</button>
           <button class="btn" data-a="exit">Everyone out</button>
           ${c.route ? '<button class="btn" data-a="stopRoute">Stop route</button>' : '<button class="btn" data-a="route" title="Loop between a distillery or pier and a speakeasy">Supply route…</button>'}
-          <button class="btn" data-a="none">✕</button>
-        </div><div class="mute small">Tap the map to drive. Tap a building for load/unload.</div>`);
+        </div><button class="x" data-a="none" title="Deselect (Esc)">×</button><div class="hint">Tap the <b>street</b> to drive there · a <b>building</b> to load or unload</div>`);
       bar.classList.add('show');
       return;
     }
     const us = this.selectedUnits();
-    if (!us.length) { setHtml(bar, ''); bar.classList.remove('show'); return; }
+    if (!us.length) {
+      const showHint = this.selBuilding < 0 && this.mode === 'none';
+      setHtml(bar, showHint ? '<div class="hint idle">👆 Tap one of your gangsters (portraits top left) to give orders</div>' : '');
+      bar.classList.toggle('show', showHint);
+      bar.classList.toggle('idle', showHint);
+      return;
+    }
+    bar.classList.remove('idle');
     const stance = us.every((u) => u.stance === us[0].stance) ? us[0].stance : '';
     const retreat = us.every((u) => u.retreat);
     const specs = [...new Set(us.map((u) => u.spec).filter((s) => s !== 'none'))];
@@ -1009,16 +1022,19 @@ export class Game {
     else if (us.length >= 2) squadBtn = `<span class="mute small">A lieutenant needs level 2.</span>`;
     const title = us.length === 1 ? `${esc(us[0].name)} <span class="mute">· ${esc(us[0].role)} · L${us[0].level} · ${WEAPONS[us[0].weapon].name}</span> ${statStars(us[0].stats)}` : `${us.length} selected <span class="mute">· ${us.map((u) => esc(u.name.split(' ')[0])).join(', ')}</span>`;
     setHtml(bar, `<div class="selhead"><b>${title}</b>${specs.length ? `<div class="mute small">${specs.map((s) => esc(SPEC_INFO[s].ability)).join(' ')}</div>` : ''}</div>
-      <div class="acts">
+      <button class="x" data-a="none" title="Deselect (Esc)">×</button>
+      <div class="acts"><span class="lbl">Stance</span>
         <div class="seg" title="Aggression">${STANCES.map((s) => `<button class="${stance === s.k ? 'on' : ''}" data-a="stance" data-v="${s.k}" title="${esc(s.hint)}">${s.label}</button>`).join('')}</div>
         <button class="btn ${retreat ? 'gold' : ''}" data-a="retreat" data-v="${retreat ? 0 : 1}" title="Fall back to the nearest of our buildings below 30% health">Flee when hurt ${retreat ? 'ON' : 'OFF'}</button>
+      </div>
+      <div class="acts"><span class="lbl">Orders</span>
         <button class="btn" data-a="patrol" title="Walk a loop between spots you tap, fighting what comes along">Patrol…</button>
         <button class="btn" data-a="guardHere" title="Hold a spot or a door and fight anyone who comes close">Guard…</button>
         <button class="btn" data-a="tail" title="Shadow a rival without being seen and report where he goes">Tail…</button>
         <button class="btn red" data-a="kidnap" title="Grab a rival and drive him to our headquarters">Kidnap…</button>
         ${squadBtn}
-        <button class="btn" data-a="none">✕</button>
-      </div>`);
+      </div>
+      <div class="hint">Tap a <b>building</b> for jobs · the <b>street</b> to walk there · a <b>rival</b> to attack</div>`);
     bar.classList.add('show');
   }
 

@@ -1053,7 +1053,7 @@ export class World {
       const r = v.route;
       const target = s.buildings[r.stage === 0 ? r.from : r.to];
       if (!target) { v.route = null; }
-      else if (dist(v, target.door) > 1.2) v.path = this.pf.find(v, target.door);
+      else if (dist(v, target.door) > 1.2) v.path = this.pf.findRoad(v, target.door);
       else {
         r.wait -= DT;
         if (r.wait <= 0) {
@@ -1066,11 +1066,17 @@ export class World {
     }
     if (driver && v.path.length) {
       const hurt = v.hp < v.maxHp * 0.3 ? 0.7 : 1;
-      this.step(v, def.speed * hurt * (v.cargo > def.cargo / 2 ? 0.9 : 1));
+      const max = def.speed * hurt * (v.cargo > def.cargo / 2 ? 0.9 : 1);
+      const near = dist(v, v.path[0]);
+      // slow down into corners and brake before the last point; speed up on the straights
+      const want = v.path.length > 1 ? (near < 1.3 ? max * 0.55 : max) : Math.min(max, 1 + near * 1.8);
+      const cur = v.spd ?? 0;
+      v.spd = cur < want ? Math.min(want, cur + max * 0.9 * DT) : Math.max(want, cur - max * 2.2 * DT);
+      this.step(v, Math.max(0.6, v.spd));
       const dx = v.path.length ? v.path[0].x - v.x : 0, dy = v.path.length ? v.path[0].y - v.y : 0;
       if (Math.abs(dx) + Math.abs(dy) > 0.01) v.face = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 0 : 2) : dy > 0 ? 1 : 3;
       for (const id of v.seats) { const u = this.anyUnit(id); if (u) { u.x = v.x; u.y = v.y; } }
-      if (!v.path.length) this.arrived(v);
+      if (!v.path.length) { v.spd = 0; this.arrived(v); }
     }
   }
   arrived(v: Vehicle) {
@@ -1560,7 +1566,7 @@ export class World {
         if (!v || v.fam !== fam) return 'Not our car.';
         if (!v.seats.length) return 'Nobody is in the car to drive it.';
         v.route = null;
-        v.path = this.pf.find(v, { x: cmd.x, y: cmd.y });
+        v.path = this.pf.findRoad(v, { x: cmd.x, y: cmd.y });
         return null;
       }
       case 'exit': {
@@ -1575,7 +1581,7 @@ export class World {
         if (!v || v.fam !== fam || !b) return 'Not possible.';
         if (dist(v, b.door) > 1.6) {
           if (!v.seats.length) return 'Nobody is in the car to drive it.';
-          v.path = this.pf.find(v, b.door);
+          v.path = this.pf.findRoad(v, b.door);
           v.route = { from: b.id, to: b.id, stage: cmd.op === 'load' ? 0 : 1, wait: 0.5 };
           // one-shot trip: emulate with route then clear after op
           s.flags['oneshot:' + v.id] = 1;
