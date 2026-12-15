@@ -211,7 +211,7 @@ function makeSeamless(data, w, h) {
 }
 
 /** Keeps the figure in one pose cell and clears stray bits of the neighbouring poses (a hand, a gun barrel). */
-function keepFigure(data, w, h) {
+function keepFigure(data, w, h, lo = 0, hi = w) {
   const label = new Int32Array(w * h).fill(-1);
   const comps = [];
   for (let start = 0; start < w * h; start++) {
@@ -235,39 +235,133 @@ function keepFigure(data, w, h) {
   if (comps.length < 2) return;
   const main = comps.reduce((a, c) => (c.n > a.n ? c : a));
   // pieces touching the cell's side edges, or lying well outside the main figure, belong to a neighbour
-  const drop = comps.map((c) => c !== main && (c.x0 <= 1 || c.x1 >= w - 2 || c.x1 < main.x0 - 4 || c.x0 > main.x1 + 4));
+  const drop = comps.map((c) => c !== main && (c.x0 <= lo + 1 || c.x1 >= hi - 2 || c.x1 < main.x0 - 4 || c.x0 > main.x1 + 4));
   for (let k = 0; k < w * h; k++) if (label[k] >= 0 && drop[label[k]]) data[k * 4 + 3] = 0;
 }
 
 /** Splits a 4-pose sheet into equal frames that share one baseline, and writes them as a strip. */
-async function importSheet(data, w, h, name, height) {
-  const cols = 4, cw = Math.floor(w / cols);
+/** Middle of the legs: the opaque pixels in the lowest quarter of the figure. */
+function legsCentre(data, w, h, b) {
+  let sum = 0, n = 0;
+  for (let y = Math.round(b.top + b.height * 0.75); y < b.top + b.height; y++) for (let x = b.left; x < b.left + b.width; x++) if (data[(y * w + x) * 4 + 3] > 128) { sum += x; n++; }
+  return n ? sum / n : b.left + b.width / 2;
+}
+
+async function importSheet(data, w, h, name, height, cols = 4) {
   const boxes = [];
-  for (let i = 0; i < cols; i++) {
-    const part = Buffer.alloc(cw * h * 4);
-    for (let y = 0; y < h; y++) data.copy(part, y * cw * 4, (y * w + i * cw) * 4, (y * w + i * cw + cw) * 4);
-    keepFigure(part, cw, h);
-    const b = bbox(part, cw, h);
-    if (!b) return null;
-    boxes.push({ part, b });
+  let cw;
+  if (cols === 5) {
+    // the poses are not evenly spaced: cut where the fewest pixels are, near each expected boundary
+    cw = w;
+    const colSum = new Float64Array(w);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (data[(y * w + x) * 4 + 3] > 24) colSum[x]++;
+    // the legs are clearly apart (guns are held higher up): find the five groups of leg columns first
+    let top = h, bot = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x += 4) if (data[(y * w + x) * 4 + 3] > 24) { if (y < top) top = y; if (y > bot) bot = y; }
+    const legs = new Uint8Array(w);
+    for (let y = Math.round(bot - (bot - top) * 0.22); y <= bot; y++) for (let x = 0; x < w; x++) if (data[(y * w + x) * 4 + 3] > 24) legs[x] = 1;
+    // the leg columns fall into five clusters, one per figure (k-means from evenly spaced starting points;
+    // a wide stance can leave a bigger gap between two feet than between two figures)
+    const xs = [];
+    for (let x = 0; x < w; x++) if (legs[x]) xs.push(x);
+    if (xs.length < cols) return null;
+    let centres = Array.from({ length: cols }, (_, i) => xs[0] + ((xs[xs.length - 1] - xs[0]) * (i + 0.5)) / cols);
+    let assign = new Int32Array(xs.length);
+    for (let it = 0; it < 30; it++) {
+      xs.forEach((x, j) => { let b = 0; for (let i = 1; i < cols; i++) if (Math.abs(x - centres[i]) < Math.abs(x - centres[b])) b = i; assign[j] = b; });
+      const sum = new Array(cols).fill(0), cnt = new Array(cols).fill(0);
+      xs.forEach((x, j) => { sum[assign[j]] += x; cnt[assign[j]]++; });
+      centres = centres.map((c, i) => (cnt[i] ? sum[i] / cnt[i] : c));
+    }
+    const groups = Array.from({ length: cols }, () => [Infinity, -Infinity]);
+    xs.forEach((x, j) => { const g = groups[assign[j]]; g[0] = Math.min(g[0], x); g[1] = Math.max(g[1], x); });
+    if (groups.some((g) => g[0] > g[1])) return null;
+    // then cut where the fewest pixels are between one figure's legs and the next
+    const cuts = [0];
+    for (let i = 1; i < cols; i++) {
+      let best = groups[i - 1][1] + 1;
+      for (let x = best; x < groups[i][0]; x++) if (colSum[x] < colSum[best]) best = x;
+      cuts.push(best);
+    }
+    cuts.push(w);
+    // each connected piece goes to the figure whose legs it contains; a piece holding two figures' legs
+    // (they touch) is split at the cut; loose pieces (a hat, a gun) go to the nearest legs
+    const label = new Int32Array(w * h).fill(-1);
+    const legY = Math.round(bot - (bot - top) * 0.22);
+    const owner = [];
+    const groupOf = (x) => groups.findIndex((g) => x >= g[0] - 6 && x <= g[1] + 6);
+    for (let start = 0; start < w * h; start++) {
+      if (label[start] >= 0 || data[start * 4 + 3] <= 24) continue;
+      const id = owner.length, stack = [start];
+      const legCount = new Array(cols).fill(0);
+      let sx = 0, n = 0;
+      label[start] = id;
+      while (stack.length) {
+        const k = stack.pop(); n++;
+        const x = k % w, y = (k - x) / w;
+        sx += x;
+        if (y >= legY) { const g = groupOf(x); if (g >= 0) legCount[g]++; }
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const nk = ny * w + nx;
+          if (label[nk] < 0 && data[nk * 4 + 3] > 24) { label[nk] = id; stack.push(nk); }
+        }
+      }
+      const withLegs = legCount.filter((c) => c > 20).length;
+      if (n < 30) owner.push(-2); // speck
+      else if (withLegs === 1) owner.push(legCount.indexOf(Math.max(...legCount)));
+      else if (withLegs > 1) owner.push(-1); // split by the cuts
+      else {
+        const cx = sx / n;
+        let best = 0;
+        groups.forEach((g, i) => { if (Math.abs((g[0] + g[1]) / 2 - cx) < Math.abs((groups[best][0] + groups[best][1]) / 2 - cx)) best = i; });
+        owner.push(best);
+      }
+    }
+    for (let i = 0; i < cols; i++) {
+      const part = Buffer.alloc(w * h * 4);
+      for (let k = 0; k < w * h; k++) {
+        const l = label[k];
+        if (l < 0) continue;
+        const o = owner[l], x = k % w;
+        if (o === i || (o === -1 && x >= cuts[i] && x < cuts[i + 1])) data.copy(part, k * 4, k * 4, k * 4 + 4);
+      }
+      const b = bbox(part, w, h);
+      if (!b) return null;
+      boxes.push({ part, b });
+    }
+  } else {
+    cw = Math.floor(w / cols);
+    for (let i = 0; i < cols; i++) {
+      const part = Buffer.alloc(cw * h * 4);
+      for (let y = 0; y < h; y++) data.copy(part, y * cw * 4, (y * w + i * cw) * 4, (y * w + i * cw + cw) * 4);
+      keepFigure(part, cw, h);
+      const b = bbox(part, cw, h);
+      if (!b) return null;
+      boxes.push({ part, b });
+    }
   }
   const top = Math.min(...boxes.map((x) => x.b.top));
   const bottom = Math.max(...boxes.map((x) => x.b.top + x.b.height));
-  const fw = Math.max(...boxes.map((x) => x.b.width)) + 8;
+  // a pose centred on its legs needs room for the gun on one side and the same on the other
+  for (const x of boxes) x.cx = cols === 5 ? legsCentre(x.part, cw, h, x.b) : x.b.left + x.b.width / 2;
+  const fw = Math.min(cw, Math.ceil(Math.max(...boxes.map((x) => 2 * Math.max(x.cx - x.b.left, x.b.left + x.b.width - x.cx)))) + 8);
   const fh = bottom - top;
   const scale = height / fh;
   const outW = Math.round(fw * scale), outH = height;
   const frames = [];
-  for (const { part, b } of boxes) {
-    // centre each pose on its own middle, keep the common top/bottom so the feet line up
-    const cx = b.left + b.width / 2;
-    const left = Math.max(0, Math.min(cw - fw, Math.round(cx - fw / 2)));
-    const width = Math.min(fw, cw - left);
-    const img = await sharp(part, { raw: { width: cw, height: h, channels: 4 } })
-      .extract({ left, top, width, height: fh })
-      .extend({ right: fw - width, background: { r: 0, g: 0, b: 0, alpha: 0 } })
-      .resize({ width: outW, height: outH, fit: 'fill' })
+  for (const { part, cx } of boxes) {
+    // centre each pose on its own middle (a pose holding a gun out on its legs, so the body does not
+    // jump when the gun appears); keep the common top/bottom so the feet line up
+    const want = Math.round(cx - fw / 2);
+    const left = Math.max(0, want), right = Math.min(cw, want + fw);
+    // (sharp resizes before it extends, so pad first and resize in a second pass)
+    const padded = await sharp(part, { raw: { width: cw, height: h, channels: 4 } })
+      .extract({ left, top, width: right - left, height: fh })
+      .extend({ left: left - want, right: want + fw - right, background: { r: 0, g: 0, b: 0, alpha: 0 } })
       .png().toBuffer();
+    const img = await sharp(padded).resize({ width: outW, height: outH, fit: 'fill' }).png().toBuffer();
     frames.push(img);
   }
   const strip = await sharp({ create: { width: outW * cols, height: outH, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
@@ -298,12 +392,14 @@ async function main() {
     if (t.cat === 'icons' && removed) { clearWhitePockets(data, info.width, info.height, 12, 225); defringe(data, info.width, info.height); }
     if (/^prop-(fallen|gun)-/.test(name) && removed) { clearWhitePockets(data, info.width, info.height); peelLight(data, info.width, info.height); defringe(data, info.width, info.height); }
     if (t.cat === 'people' && info.width / info.height >= 1.3) {
-      const r = await importSheet(data, info.width, info.height, name, t.height);
-      if (!r) { console.warn(`  ! ${f}: could not find four poses`); continue; }
+      // aim sheets hold five poses: the same person aiming each of the five guns
+      const cols = /-aim(-back)?$/.test(name) ? 5 : 4;
+      const r = await importSheet(data, info.width, info.height, name, t.height, cols);
+      if (!r) { console.warn(`  ! ${f}: could not find ${cols} poses`); continue; }
       const key = name.replace(/^person-/, '');
       manifest.people[key] = r;
       ok++;
-      console.log(`  ✓ ${f} → people/${name}.png (4 poses, ${r.w}×${r.h} each${removed ? ', background removed' : ''})`);
+      console.log(`  ✓ ${f} → people/${name}.png (${r.frames} poses, ${r.w}×${r.h} each${removed ? ', background removed' : ''})`);
       continue;
     }
     let note = '';
@@ -361,6 +457,15 @@ async function main() {
     manifest[t.cat][key] = { file: `${t.cat}/${file}`, w: buf.info.width, h: buf.info.height, ...extra };
     ok++;
     console.log(`  ✓ ${f} → ${t.cat}/${file} (${buf.info.width}×${buf.info.height}${removed ? ', background removed' : ''}${note})`);
+  }
+  // person-<x>-aim(-back) sheets: <x> aiming each gun, from the front and from behind
+  for (const [suffix, field] of [['-aim-back', 'aimBack'], ['-aim', 'aim']]) {
+    for (const k of Object.keys(manifest.people).filter((x) => x.endsWith(suffix))) {
+      const front = manifest.people[k.slice(0, -suffix.length)];
+      if (front) front[field] = manifest.people[k];
+      else console.warn(`  ! person-${k}: no sheet person-${k.slice(0, -suffix.length)}, skipped`);
+      delete manifest.people[k];
+    }
   }
   // person-<x>-back sheets belong to the front sheet <x>: the game shows them when the person walks away
   for (const k of Object.keys(manifest.people).filter((x) => x.endsWith('-back'))) {

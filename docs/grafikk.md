@@ -34,3 +34,12 @@ Bildemodellene tegner ofte «ekte» isometri. Der stiger bakkekantene omtrent 0,
 - Deretter klemmes bildet sammen loddrett med faktoren 0,5 delt på den målte stigningen.
 
 Utskriften viser det slik: `angle 0.63 → 0.50`. Bilder som allerede har 2:1, og bilder uten tydelig bakkeflate, blir ikke endret.
+
+## Figurer med riktig våpen
+
+Gangsterne og politiet har tre slags figurark (`node scripts/generate-armed.mjs <navn>` lager dem fra det gamle arket):
+
+- `person-<x>.png` og `person-<x>-back.png`: fire positurer med tomme hender (står, to gåsteg, knyttnever opp).
+- `person-<x>-aim.png` og `person-<x>-aim-back.png`: fem positurer der personen sikter med revolver, to pistoler, hagle, maskinpistol og rifle, i den rekkefølgen.
+
+Spillet viser tomme hender når figuren går, og sikte-positur med det våpenet personen faktisk har når han skyter. Med bare knyttnever vises positur 4. Importen finner de fem figurene ut fra beina, så våpen som krysser over til nabofiguren ikke gjør noe. De gamle arkene med våpen ligger i `art-gen/armed-old/`.

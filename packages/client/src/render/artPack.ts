@@ -2,12 +2,15 @@
 
 import { Assets, Rectangle, Texture } from 'pixi.js';
 
-interface Entry { file: string; w: number; h: number; frames?: number; ax?: number; fw?: number; lit?: string; back?: Entry }
+interface Entry { file: string; w: number; h: number; frames?: number; ax?: number; fw?: number; lit?: string; back?: Entry; aim?: Entry; aimBack?: Entry }
 interface Manifest { version: number; buildings: Record<string, Entry>; people: Record<string, Entry>; cars: Record<string, Entry>; ui: Record<string, Entry>; icons?: Record<string, Entry>; props?: Record<string, Entry>; textures?: Record<string, Entry> }
 
 export interface ArtPack {
   building(type: string, look: string, size: number, seed: number): BuildingPic | null;
-  /** One still picture, or four poses: stand, walk, walk, aim; eight when a back view follows (walking away). */
+  /**
+   * One still picture, or four poses: stand, walk, walk, aim (or fists up); eight when a back view follows
+   * (walking away); eighteen when aim sheets follow: five front then five back, one per gun in AIM_ORDER.
+   */
   person(keys: string[], seed: number): Texture[] | null;
   car(model: string, view: 'front' | 'rear' | 'down' | 'up' | 'side'): Texture | null;
   ui(name: string): string | null;
@@ -18,6 +21,9 @@ export interface ArtPack {
   texture(name: string): Texture | null;
   empty: boolean;
 }
+
+/** Order of the guns in an aim sheet. */
+export const AIM_ORDER = ['revolver', 'dual', 'shotgun', 'tommy', 'rifle'] as const;
 
 export interface PropPic { tex: Texture; lit: Texture | null }
 export interface BuildingPic { tex: Texture; lit: Texture | null; ax: number; fw: number }
@@ -38,7 +44,7 @@ async function load(): Promise<ArtPack> {
   } catch { m = null; }
   const tex = new Map<string, Texture>();
   if (m) {
-    const all = [...Object.values(m.buildings), ...Object.values(m.people), ...Object.values(m.people).flatMap((e) => (e.back ? [e.back] : [])), ...Object.values(m.cars), ...Object.values(m.props ?? {}), ...Object.values(m.textures ?? {})];
+    const all = [...Object.values(m.buildings), ...Object.values(m.people), ...Object.values(m.people).flatMap((e) => [e.back, e.aim, e.aimBack].filter((x): x is Entry => !!x)), ...Object.values(m.cars), ...Object.values(m.props ?? {}), ...Object.values(m.textures ?? {})];
     const files = all.flatMap((e) => (e.lit ? [e.file, e.lit] : [e.file]));
     await Promise.all(files.map(async (f) => {
       try { tex.set(f, await Assets.load<Texture>(BASE + f)); } catch { /* skip broken file */ }
@@ -81,7 +87,10 @@ async function load(): Promise<ArtPack> {
         const f = e ? framesOf(e) : null;
         if (!f) continue;
         const b = e?.back ? framesOf(e.back) : null;
-        return f.length >= 4 && b && b.length >= 4 ? [...f.slice(0, 4), ...b.slice(0, 4)] : f;
+        if (!(f.length >= 4 && b && b.length >= 4)) return f;
+        const a = e?.aim ? framesOf(e.aim) : null, ab = e?.aimBack ? framesOf(e.aimBack) : null;
+        if (a && a.length >= 5) return [...f.slice(0, 4), ...b.slice(0, 4), ...a.slice(0, 5), ...(ab && ab.length >= 5 ? ab : a).slice(0, 5)];
+        return [...f.slice(0, 4), ...b.slice(0, 4)];
       }
       return null;
     },

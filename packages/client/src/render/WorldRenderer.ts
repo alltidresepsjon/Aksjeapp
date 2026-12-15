@@ -11,7 +11,7 @@ import { BUILDING_RES, INSET, buildingArt, burnedArt, type BuildingArt } from '.
 import { SPRITE_RES, carFrame, corpse, dot, flag, glow, lampPost, personFrames, tree, type PersonLook } from './tex/sprites';
 import { artRng, hex, mix, mul, toScreen, toWorld, TW, TH } from './iso';
 import { propArt, type PropKind } from './tex/props';
-import type { ArtPack, BuildingPic } from './artPack';
+import { AIM_ORDER, type ArtPack, type BuildingPic } from './artPack';
 import { Ambient } from './ambient';
 import type { Session } from '../session/Session';
 
@@ -721,7 +721,11 @@ export class WorldRenderer {
         if (t) us.away = t.x + t.y < u.x + u.y;
       }
       const back = us.away && us.frames.length >= 8 ? 4 : 0;
-      us.body.texture = us.frames[(aiming ? 3 : step) + back];
+      // with aim sheets the person holds the gun he really carries (and walks with empty hands)
+      const gun = AIM_ORDER.indexOf(u.weapon as (typeof AIM_ORDER)[number]);
+      us.body.texture = aiming && gun >= 0 && us.frames.length >= 18
+        ? us.frames[8 + (back ? 5 : 0) + gun]
+        : us.frames[(aiming ? 3 : step) + back];
       const big = (u.hero || u.boss ? 1.12 : 1) * (us.base ?? 1 / SPRITE_RES);
       // front views face bottom-right, back views top-left
       us.body.scale.set((u.face >= 0 ? 1 : -1) * (back ? -1 : 1) * big, big);
