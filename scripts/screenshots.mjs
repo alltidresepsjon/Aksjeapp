@@ -21,6 +21,7 @@ async function campaign(name, viewport, opts = {}) {
   await page.screenshot({ path: `${out}/${name}-1-title.png` });
   page.once('dialog', (d) => d.accept());
   await page.click('[data-go="new"]');
+  await page.click('[data-diff="normal"]');
   await page.click('[data-go="next"]');
   await page.waitForSelector('[data-go="start"]');
   await page.screenshot({ path: `${out}/${name}-2-briefing.png`, fullPage: false });

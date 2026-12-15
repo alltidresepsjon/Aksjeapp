@@ -435,9 +435,10 @@ export class Game {
       const img = custom ?? portrait(u, fam.color);
       const hp = Math.max(0, u.hp / u.maxHp);
       const where = u.loc === 'jail' ? '⛓' : u.loc === 'car' ? '🚗' : u.loc === 'inside' ? '🏠' : '';
-      const fighting = u.target >= 0 && v.time - u.lastShot < 2;
+      const fighting = (u.target >= 0 && v.time - u.lastShot < 2) || v.time - u.lastHurt < 2;
+      const hurt = v.time - u.lastHurt < 0.6;
       const men = crew.filter((x) => x.leader === u.id).length;
-      return `<button class="card ${this.sel.has(u.id) ? 'sel' : ''} ${u.leader >= 0 ? 'follower' : ''} ${fighting ? 'fight' : ''} ${u.loc === 'jail' ? 'jailed' : ''}" data-card="${u.id}" title="${esc(u.name)} · ${esc(u.role)}">
+      return `<button class="card ${this.sel.has(u.id) ? 'sel' : ''} ${u.leader >= 0 ? 'follower' : ''} ${fighting ? 'fight' : ''} ${hurt ? 'hurt' : ''} ${u.loc === 'jail' ? 'jailed' : ''}" data-card="${u.id}" title="${esc(u.name)} · ${esc(u.role)}">
         <img src="${img}" alt=""><span class="nm">${esc(u.name.split(' ')[0])}</span>
         <span class="hp"><i style="width:${hp * 100}%;background:${hp > 0.4 ? '#7be08f' : '#ff6b5a'}"></i></span>
         ${where ? `<span class="wh">${where}</span>` : ''}${men ? `<span class="lt">👑${men}</span>` : ''}${u.sp ? '<span class="spdot"></span>' : ''}

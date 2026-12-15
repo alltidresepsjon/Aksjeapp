@@ -907,6 +907,24 @@ export class WorldRenderer {
     fg.clear();
     this.textUsed = 0;
     const inv = 1 / Math.max(0.7, this.zoom);
+    const ours = new Set<number>();
+    for (const u of view.units) if (u.fam === this.sess.fam) ours.add(u.id);
+    // name tags: the hero and bosses first, and never on top of each other
+    const tags: { x: number; y: number; w: number }[] = [];
+    const order = [...view.units].sort((a, c) => Number(c.hero || c.boss) - Number(a.hero || a.boss));
+    const tagFor = new Map<number, number>();
+    for (const u of order) {
+      if (u.loc !== 'street' || !(u.hero || u.boss || this.selected.has(u.id)) || this.zoom <= 0.55) continue;
+      if (u.fam !== this.sess.fam && !seen(u.x, u.y)) continue;
+      const us = this.units.get(u.id);
+      if (!us) continue;
+      const x = us.root.x, y = us.root.y + 4;
+      const near = tags.find((t) => Math.abs(t.x - x) < t.w && Math.abs(t.y - y) < 13 * inv);
+      if (near) { near.w = Math.max(near.w, 40 * inv); tagFor.set(u.id, -1); continue; }
+      const name = u.hero || u.boss ? u.name : u.name.split(' ')[0];
+      tags.push({ x, y, w: name.length * 6.5 * inv });
+      tagFor.set(u.id, tags.length - 1);
+    }
     for (const u of view.units) {
       if (u.loc !== 'street') continue;
       if (u.fam !== this.sess.fam && !seen(u.x, u.y)) continue;
@@ -953,10 +971,17 @@ export class WorldRenderer {
       if (u.fam === this.sess.fam && u.heat >= 50) {
         g.circle(x + 12, y - 44, 5 * inv).fill({ color: 0xff3a3a });
       }
-      if ((u.hero || u.boss || sel) && this.zoom > 0.55) {
+      // an enemy aiming at one of ours gets a red marker overhead
+      if (u.fam !== this.sess.fam && ours.has(u.target) && view.time - u.lastShot < 3) {
+        const pulse = 0.5 + 0.5 * Math.sin(this.time * 10);
+        const ty = y - 66 * (u.boss ? 1.1 : 1) - pulse * 3 * inv;
+        g.poly([x - 7 * inv, ty - 8 * inv, x + 7 * inv, ty - 8 * inv, x, ty]).fill({ color: 0xff3a2a }).stroke({ width: 1.5, color: 0x000000 });
+      }
+      if (tagFor.has(u.id) && tagFor.get(u.id)! >= 0) {
         const t = this.text(this.textUsed++);
         t.visible = true;
-        t.text = u.hero || u.boss ? u.name : u.name.split(' ')[0];
+        const others = [...tagFor.entries()].filter(([id, i]) => i === -1 && this.units.get(id) && Math.abs(this.units.get(id)!.root.x - x) < 40 * inv && Math.abs(this.units.get(id)!.root.y - y) < 16 * inv).length;
+        t.text = (u.hero || u.boss ? u.name : u.name.split(' ')[0]) + (others ? ` +${others}` : '');
         t.position.set(x, y + 4);
         t.scale.set(inv);
         t.style.fill = u.boss && u.fam !== this.sess.fam ? 0xffd36b : 0xffffff;

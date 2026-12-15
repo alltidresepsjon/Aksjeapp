@@ -352,3 +352,5 @@ h4.sub { margin: 14px 0 6px; color: var(--gold); font-family: Limelight, serif; 
 .fame td { padding: 8px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .fame tr.won td:first-child { color: var(--gold); }
 .fame .score { font-family: Limelight, serif; color: var(--gold); font-size: 17px; text-align: right; }
+
+.card.hurt img { filter: sepia(1) saturate(6) hue-rotate(-30deg) brightness(.9); }
