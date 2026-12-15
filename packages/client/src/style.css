@@ -393,3 +393,7 @@ h4.sub { margin: 14px 0 6px; color: var(--gold); font-family: Limelight, serif; 
 #loading .ld-bar { height: 6px; border: 1px solid #6a5630; border-radius: 4px; overflow: hidden; background: #15120d; }
 #loading .ld-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #a07a2a, #e8c060); transition: width .2s; }
 #loading .ld-what { margin-top: 10px; font: 13px 'Libre Franklin', sans-serif; color: #9a8a6a; }
+.credits a { color: var(--gold, #d8b25a); }
+.credits-box { max-width: 720px; }
+.credits-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; }
+.credits-table th, .credits-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid rgba(216,178,90,.2); vertical-align: top; }

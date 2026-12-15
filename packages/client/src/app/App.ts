@@ -107,7 +107,7 @@ export class App {
         <button class="btn big" data-go="help">How to play</button>
       </div>
       ${!store.persistent && !cloudActive() ? '<p class="warn">This browser does not let the game save. Your progress is lost when you close the page.</p>' : ''}
-      <p class="credits">An original game about Prohibition, family and revenge. Works on PC and mobile.</p>
+      <p class="credits">An original game about Prohibition, family and revenge. Works on PC and mobile. <a href="#" data-go="credits">Credits</a></p>
     </div>`, 'title-screen');
     void loadArtPack().then((p) => {
       const bg = p.ui('title');
@@ -128,8 +128,33 @@ export class App {
       if (g === 'new') { if (!this.save) this.pickDifficulty(); else void ask('Start a new campaign? Your current progress will be replaced.', 'Start over').then((ok) => { if (ok) this.pickDifficulty(); }); }
       if (g === 'turf') { if (import.meta.env.VITE_STATIC) void notice('Turf War is played online against friends and needs the game server. In this test version you can play the whole campaign. To play Turf War, run the game with "npm run dev" (see the README).'); else this.turfMenu(); }
       if (g === 'help') this.helpScreen();
+      if (g === 'credits') { e.preventDefault(); this.creditsScreen(); }
       if (g === 'fame') this.hallOfFame();
     };
+  }
+  creditsScreen() {
+    const row = (what: string, who: string, lic: string) => `<tr><td>${what}</td><td>${who}</td><td>${lic}</td></tr>`;
+    this.show(`<div class="box credits-box"><h2>Credits</h2>
+      <p>Bathtub Gin: Blood Debt is an original game. Story, code and design by its makers; pictures painted with AI image tools from our own descriptions.</p>
+      <h3>Sound and music</h3>
+      <p class="mute">All from OpenGameArt.org. Thank you to everyone who shares their work for free.</p>
+      <table class="credits-table"><tr><th>Sound</th><th>From</th><th>Licence</th></tr>
+        ${row('Shotgun and Tommy gun', '"Gunshot sounds" by Vincent Sevedge', 'CC-BY 3.0')}
+        ${row('Revolver, pistols, rifle', '"Gunshots"', 'CC0')}
+        ${row('Police siren', '"Sirens and alarm noise"', 'CC0')}
+        ${row('Car engine', '"Car Engine Start 01"', 'CC0')}
+        ${row('Day music', '"Ragtime Jazz" by tarush-singhal, "Catchy Swing" by doge', 'CC0')}
+        ${row('Night music', '"Blues" by spring-spring', 'CC0')}
+        ${row('Doors, punches, glass, crates, clicks, bell', '"100 CC0 SFX" by rubberduck', 'CC0')}
+        ${row('Cash register', '"Bell dings/chimes" by pwl, "Coin drop" by vinrax', 'CC0')}
+        ${row('Rain', '"Amb rain loop 1" by kresiek-the-furry', 'CC0')}
+        ${row('Fire', '"Fire crackling" by antumdeluge', 'CC0')}
+        ${row('Street', '"High traffic road sounds" by ignasd', 'CC0')}
+        ${row('Night crickets', '"Crickets ambient noise (loopable)" by wolfgang', 'CC0')}
+      </table>
+      <p class="mute">CC-BY 3.0: creativecommons.org/licenses/by/3.0 · CC0: no rights reserved.</p>
+      <button class="go" data-go="back">Back</button></div>`);
+    this.screen.onclick = (e) => { if ((e.target as HTMLElement).closest('[data-go="back"]')) this.title(); };
   }
   helpScreen() {
     this.show(`<div class="box"><h2>How to play</h2>${HELP_HTML}<button class="go" data-go="back">Back</button></div>`);

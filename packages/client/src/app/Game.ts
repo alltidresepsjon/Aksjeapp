@@ -56,6 +56,22 @@ export class Game {
   private destroyed = false;
   private sheetOpen = false;
   private lastNight = false;
+  private ambT = 0;
+  /** Background layers follow the clock, the weather and fires near the middle of the screen. */
+  private ambience(v: ReturnType<Session['view']>) {
+    const r = this.renderer;
+    const cx = this.app.screen.width / 2, cy = this.app.screen.height / 2;
+    let fire = 0;
+    for (const b of v.buildings) {
+      if (!(b.fire > 0)) continue;
+      const p = r.tileToScreen(b.door.x, b.door.y);
+      fire = Math.max(fire, 1 - Math.hypot(p.x - cx, p.y - cy) / Math.max(500, this.app.screen.width * 0.7));
+    }
+    const h = v.hour;
+    const dusk = h >= 19 && h < 21 ? (h - 19) / 2 : h >= 5 && h < 7 ? 1 - (h - 5) / 2 : isNight(h) ? 1 : 0;
+    const quiet = v.rain ? 0.5 : 1;
+    audio.ambience({ day: (1 - dusk) * quiet, night: dusk * quiet * (v.rain ? 0.3 : 1), rain: v.rain ? 1 : 0, fire: Math.max(0, fire) });
+  }
 
   constructor(private host: HTMLElement, public sess: Session, private opts: GameOptions) {
     this.root = el(`<div class="game">
@@ -217,6 +233,8 @@ export class Game {
     this.minimap.update(dt);
     const night = isNight(v.hour);
     if (night !== this.lastNight) { this.lastNight = night; audio.setNight(night); }
+    this.ambT -= dt;
+    if (this.ambT <= 0) { this.ambT = 0.5; this.ambience(v); }
     this.uiT -= dt;
     if (this.uiT <= 0) { this.uiT = 0.2; this.refresh(false); }
     if (this.opts.onSave && !v.result) {
@@ -227,7 +245,8 @@ export class Game {
     if (v.result && !this.ended) {
       this.ended = true;
       const won = v.result.winner === this.sess.fam;
-      if (won) audio.fanfare(); else audio.death();
+      if (won) audio.fanfare(); else audio.lose();
+      audio.silenceAmbience();
       setTimeout(() => this.opts.onEnd(won, v.result!.text), 900);
     }
   }
@@ -245,9 +264,11 @@ export class Game {
     else if (e.k === 'siren') audio.siren(distVol(e.x, e.y) * 0.8 + 0.1);
     else if (e.k === 'cash' && e.fam === this.sess.fam && e.amount >= 20) audio.cash();
     else if (e.k === 'fire') audio.fire();
-    else if (e.k === 'death' && visible) audio.death();
+    else if (e.k === 'death' && visible) { if (e.u === undefined && e.drop === undefined) audio.wreck(distVol(e.x, e.y)); else audio.death(distVol(e.x, e.y)); }
+    else if (e.k === 'capture' && (e.fam === this.sess.fam || e.prev === this.sess.fam)) audio.door(0.6);
     else if (e.k === 'toast' && e.fam === this.sess.fam && !this.toastsSeen.has(e.id)) {
       this.toastsSeen.add(e.id);
+      if (/crates/.test(e.text)) audio.crate();
       this.toast(e.text, e.urgent, e.x !== undefined ? { x: e.x, y: e.y! } : undefined, true);
     }
   }
@@ -848,6 +869,7 @@ export class Game {
     ($('#speed .skip', r) as HTMLElement).title = night ? 'Skip to dawn (N)' : 'Skip to dusk (N)';
     const head = v.news[0];
     if (head && head.text !== this.lastNews) {
+      if (head.big && this.lastNews) audio.news();
       this.lastNews = head.text;
       const s = $('#ticker span', r);
       s.textContent = head.text;
@@ -1124,6 +1146,7 @@ export class Game {
     removeEventListener('keydown', this.onKey);
     removeEventListener('resize', this.onResize);
     audio.stopMusic();
+    audio.silenceAmbience();
     try { this.input?.destroy(); this.minimap?.destroy(); this.renderer?.destroy(); this.app.destroy(true, { children: true }); } catch { /* ignore */ }
     this.sess.destroy();
     this.root.remove();

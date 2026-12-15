@@ -5,6 +5,8 @@
 import { store } from '../ui/storage';
 import type { WeaponId } from '@bg/shared';
 
+const AMBIENCE = ['city-day', 'city-night', 'rain-loop', 'fire-loop'];
+
 export class AudioEngine {
   ctx: AudioContext | null = null;
   private master!: GainNode;
@@ -43,9 +45,43 @@ export class AudioEngine {
     this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    for (const n of ['shot-revolver', 'shot-dual', 'shot-shotgun', 'shot-tommy', 'shot-rifle', 'siren', 'engine']) void this.tryLoad(n);
+    for (const n of ['shot-revolver', 'shot-dual', 'shot-shotgun', 'shot-tommy', 'shot-rifle', 'siren', 'engine',
+      'cash', 'punch', 'door', 'glass', 'explosion', 'click', 'news', 'crate', 'bell']) void this.tryLoad(n);
+    for (const n of AMBIENCE) void this.tryLoad(n).then(() => this.startLoop(n));
+    // browsers keep playing in a background tab; a game should not
+    document.addEventListener('visibilitychange', () => { if (!this.ctx) return; if (document.hidden) void this.ctx.suspend(); else void this.ctx.resume(); });
     for (const n of ['music-day', 'music-day-2', 'music-night']) void this.tryLoad(n).then(() => this.maybeStartTracks());
   }
+  // ---------- ambience: street by day, crickets by night, rain, fire ----------
+  private loops = new Map<string, GainNode>();
+  private loopWant: Record<string, number> = {};
+  private startLoop(name: string) {
+    const buf = this.files.get(name);
+    if (!buf || !this.ctx || this.loops.has(name)) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf; src.loop = true;
+    const g = this.ctx.createGain(); g.gain.value = 0;
+    src.connect(g).connect(this.sfxBus);
+    src.start(0, Math.random() * buf.duration);
+    this.loops.set(name, g);
+    this.setLoop(name, this.loopWant[name] ?? 0);
+  }
+  private setLoop(name: string, v: number) {
+    this.loopWant[name] = v;
+    const g = this.loops.get(name);
+    if (!g || !this.ctx) return;
+    g.gain.setTargetAtTime(v, this.ctx.currentTime, 0.8);
+  }
+  /** Called a few times a second by the game: how much of each background layer to hear (0..1). */
+  ambience(a: { day: number; night: number; rain: number; fire: number }) {
+    this.setLoop('city-day', a.day * 0.35);
+    this.setLoop('city-night', a.night * 0.3);
+    this.setLoop('rain-loop', a.rain * 0.55);
+    this.setLoop('fire-loop', Math.min(1, a.fire) * 0.7);
+  }
+  /** Quiet the city (menus, briefings). */
+  silenceAmbience() { for (const n of AMBIENCE) this.setLoop(n, 0); }
+
   applyVolume() {
     if (!this.ctx) return;
     this.sfxBus.gain.value = this.volume.sfx;
@@ -108,7 +144,7 @@ export class AudioEngine {
     if (w === 'shotgun') { this.burst(now, 0.35, 700, 0.6, vol * 0.9, 'lowpass'); this.tone(now, 110, 0.18, vol * 0.5, 'triangle', undefined, 40); }
     else if (w === 'tommy') { this.burst(now, 0.07, 1800, 1.2, vol * 0.45); this.tone(now, 160, 0.05, vol * 0.25, 'square', undefined, 80); }
     else if (w === 'rifle') { this.burst(now, 0.4, 2400, 0.7, vol * 0.8); this.burst(now + 0.05, 0.5, 600, 0.5, vol * 0.3, 'lowpass'); }
-    else if (w === 'fists') { this.burst(now, 0.06, 300, 1, vol * 0.4, 'lowpass'); }
+    else if (w === 'fists') { if (this.playFile('punch', vol * 0.8, 0.85 + Math.random() * 0.3)) return; this.burst(now, 0.06, 300, 1, vol * 0.4, 'lowpass'); }
     else { this.burst(now, 0.18, 1500, 0.9, vol * 0.7); this.tone(now, 140, 0.1, vol * 0.3, 'triangle', undefined, 60); }
   }
   siren(vol = 0.5) {
@@ -119,18 +155,24 @@ export class AudioEngine {
   }
   cash() {
     if (!this.ctx) return;
-    if (this.playFile('cash', 0.6)) return;
+    if (this.playFile('cash', 0.45, 0.95 + Math.random() * 0.1)) return;
     const t = this.ctx.currentTime;
     this.tone(t, 1568, 0.25, 0.18, 'triangle');
     this.tone(t + 0.07, 2093, 0.35, 0.15, 'triangle');
     this.burst(t, 0.12, 5000, 2, 0.06, 'highpass');
   }
   engine(vol = 0.5) { this.playFile('engine', vol, 0.95 + Math.random() * 0.1); }
-  click() { if (this.ctx) this.tone(this.ctx.currentTime, 900, 0.05, 0.06, 'square'); }
-  alert() { if (!this.ctx) return; const t = this.ctx.currentTime; this.tone(t, 523, 0.15, 0.12, 'square'); this.tone(t + 0.16, 392, 0.22, 0.12, 'square'); }
+  click() { if (!this.ctx) return; if (!this.playFile('click', 0.35, 0.9 + Math.random() * 0.2)) this.tone(this.ctx.currentTime, 900, 0.05, 0.06, 'square'); }
+  door(vol = 0.5) { this.playFile('door', vol, 0.9 + Math.random() * 0.2); }
+  crate() { this.playFile('crate', 0.5); }
+  news() { this.playFile('news', 0.5); }
+  wreck(vol: number) { if (!this.playFile('explosion', vol)) this.death(); }
+  alert() { if (!this.ctx) return; if (this.playFile('bell', 0.45)) return; const t = this.ctx.currentTime; this.tone(t, 523, 0.15, 0.12, 'square'); this.tone(t + 0.16, 392, 0.22, 0.12, 'square'); }
   fanfare() { if (!this.ctx) return; const t = this.ctx.currentTime; [523, 659, 784, 1047].forEach((f, i) => this.tone(t + i * 0.12, f, 0.4, 0.12, 'triangle')); }
-  death() { if (!this.ctx) return; const t = this.ctx.currentTime; this.tone(t, 220, 0.6, 0.08, 'sine', undefined, 90); }
-  fire() { if (!this.ctx) return; const t = this.ctx.currentTime; this.burst(t, 1.5, 400, 0.4, 0.25, 'lowpass'); }
+  death(vol = 0.6) { if (!this.ctx) return; if (this.playFile('punch', vol * 0.6, 0.55)) return; const t = this.ctx.currentTime; this.tone(t, 220, 0.6, 0.08, 'sine', undefined, 90); }
+  /** The end of a chapter: a low sting, not a body falling. */
+  lose() { if (!this.ctx) return; const t = this.ctx.currentTime; [392, 370, 349, 262].forEach((f, i) => this.tone(t + i * 0.28, f, 0.6, 0.1, 'triangle')); }
+  fire() { if (!this.ctx) return; if (this.playFile('glass', 0.55)) return; const t = this.ctx.currentTime; this.burst(t, 1.5, 400, 0.4, 0.25, 'lowpass'); }
 
   // ---------- music: walking bass, brushes, comping piano ----------
   private tracks: { day: AudioBufferSourceNode | null; night: AudioBufferSourceNode | null; dayGain: GainNode | null; nightGain: GainNode | null } = { day: null, night: null, dayGain: null, nightGain: null };
