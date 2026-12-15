@@ -239,6 +239,8 @@ export type ObjDef =
   | { k: 'racket'; kind: Racket; n: number }
   | { k: 'deliver'; n: number }
   | { k: 'cash'; n: number }
+  /** money taken in by businesses and rackets since the chapter began (spending does not count against it) */
+  | { k: 'income'; n: number }
   | { k: 'destroy'; tag: string }
   | { k: 'capture'; tag: string }
   | { k: 'crack'; tag: string }

@@ -430,7 +430,7 @@ export class World {
     const list = (s.ledger[fam] ??= []);
     if (!list.length || list[0].day !== s.day) { list.unshift({ day: s.day, income: {}, wages: 0, managers: 0, other: 0 }); list.length = Math.min(list.length, 2); }
     const L = list[0];
-    if (kind === 'income') L.income[what || 'other'] = (L.income[what || 'other'] ?? 0) + amount;
+    if (kind === 'income') { L.income[what || 'other'] = (L.income[what || 'other'] ?? 0) + amount; if (amount > 0) s.flags['income:' + fam] = (s.flags['income:' + fam] ?? 0) + amount; }
     else L[kind] += amount;
   }
 
@@ -1327,7 +1327,7 @@ export class World {
     u.lastShot = s.time;
     u.face = tp.x - tp.y >= up.x - up.y ? 1 : -1;
     let chance = w.acc * (0.55 + u.stats.aim * 0.07) * (1 - 0.35 * (d / Math.max(1, w.range)));
-    const cover = t.loc === 'inside' ? 0.6 : t.loc === 'car' ? 0.2 : t.loc === 'street' && !t.moving ? this.pf.cover(t) : 0;
+    const cover = t.loc === 'inside' ? 0.5 : t.loc === 'car' ? 0.2 : t.loc === 'street' && !t.moving ? this.pf.cover(t) : 0;
     chance *= 1 - cover;
     if (u.moving) chance *= 0.75;
     if (u.loc === 'car') { const v = this.vehicle(u.car); if (v && v.path.length) chance *= 0.65; }

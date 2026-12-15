@@ -35,7 +35,7 @@ describe('specialists and crimes', () => {
   });
 
   it('a safecracker robs the bank at night', () => {
-    const w = make(5);
+    const w = make(5, 3); // a seed where the alarm stays quiet: the alarm itself is a dice roll;
     const bank = w.s.buildings.find((b) => b.type === 'bank')!;
     const s = w.addUnit({ fam: 'P', name: 'Tumbler Lund', role: 'Safecracker', spec: 'safecracker', stats: { muscle: 2, aim: 2, charm: 2, stealth: 9 } }, bank.door);
     expect(w.canAct(s, bank, 'crack')).toMatch(/after dark/);

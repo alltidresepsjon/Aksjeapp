@@ -21,6 +21,28 @@ En hel kjøring tar noen sekunder. For hvert tap viser rapporten målene, hvor p
 
 Botten er en rimelig, ikke en god spiller. At den taper, betyr ikke alltid at kapitlet er for vanskelig, men det viser hvor det er tyngst.
 
+## Funn etter balansering (desember 2026)
+
+`MAX_DAYS=12 npx tsx scripts/autoplay.ts <easy|normal|hard> --each --tries 4` (botten gir opp etter 12 spilldager):
+
+| | c1 | c2 | c3 | c4 | c5 | c6 | c7 |
+|---|---|---|---|---|---|---|---|
+| easy | 4/4 | 4/4 | 4/4 | 3/4 | 3/4 | 4/4 | 4/4 |
+| normal | 4/4 | 3/4 | 4/4 | 2/4 | 4/4 | 3/4 | 3/4 |
+| hard | 4/4 | 4/4 | 4/4 | 2/4 | 0/4 | 4/4 | 0/4 |
+
+Endringer som ga dette:
+- Rivaler ansetter én mann omtrent hver halvannen spilltime, og grensen teller alle soldatene, ikke bare de ledige.
+- En familie som har mistet alle lagrene sine, ansetter tre ganger saktere og holder færre folk.
+- Et hovedkvarter under beleiring kan ikke ta inn nye rekrutter; de kommer fra bykanten.
+- Folk innendørs har 50 % dekning i stedet for 60 %.
+- Kapittel 3: svakere Kessler, mindre bølge, og krigskassen måles som inntekt ($2 500) i stedet for saldo.
+- Kapittel 5: Doyle har $500 og maks 7 mann, 3 i Hallen, og det ene lageret ligger ikke lenger vegg i vegg med Hallen.
+- Kapittel 7: Kessler har $900, maks 9 mann, 3 Tommy-gunnere i Manor, Victor 200 HP og en bølge på 4.
+
+Botten brenner nå lagrene med eskorte før den stormer, og stormer et hovedkvarter først når den har klart flere folk enn det er inne.
+Kapittel 5 og 7 på vanskelig er fortsatt ikke vunnet av botten.
+
 ## Funn (desember 2026)
 
 Hvert kapittel for seg, 4 forsøk:

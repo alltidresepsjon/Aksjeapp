@@ -15,7 +15,7 @@ const args = process.argv.slice(2);
 const TRACE = args.includes('--trace');
 const TRACE_FINE = args.includes('--fine');
 const VERBOSE = args.includes('-v');
-const MAX_DAYS = 8;
+const MAX_DAYS = +(process.env.MAX_DAYS ?? 12);
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
 interface Attempt {
@@ -78,6 +78,28 @@ class Bot {
     for (const o of goals) {
       if (o.def.k === 'car' || o.def.k === 'kidnap') this.ensureCar();
     }
+    // optional fires first: an arsonist with an escort torches what the briefing says to burn
+    for (const o of s.objectives.filter((x) => x.optional && !x.done && !x.failed && x.def.k === 'destroy')) {
+      const d = o.def as { k: 'destroy'; tag: string };
+      const arso = this.hands(busy).find((u) => u.spec === 'arsonist' && u.hp > u.maxHp * 0.5);
+      if (!arso) break;
+      const t = w.byTag(d.tag).filter((b) => !b.burned).sort((a, c) => dist(a.door, w.pos(arso)) - dist(c.door, w.pos(arso)))[0];
+      if (!t) break;
+      const going = arso.order.k === 'goto' && arso.order.b === t.id;
+      const esc = this.hands(busy).filter((u) => u !== arso && !u.hero && u.hp > u.maxHp * (going ? 0.4 : 0.75)).sort((a, c) => dist(w.pos(a), t.door) - dist(w.pos(c), t.door)).slice(0, 4);
+      if (!going && esc.length < 3) break; // not without a proper escort
+      const team = [arso, ...esc];
+      team.forEach((u) => busy.add(u.id));
+      this.cmd({ c: 'stance', units: team.map((u) => u.id), stance: 'aggressive' });
+      this.give(arso, 'torch' + t.id, { c: 'act', units: [arso.id], b: t.id, act: 'torch' });
+      // the escort clears the guards at the door first
+      const near = s.units.filter((x) => x.fam === t.owner && x.loc === 'street' && dist(x, t.door) < 6);
+      for (const u of team.slice(1)) {
+        const foe = near.sort((a, c) => dist(a, w.pos(u)) - dist(c, w.pos(u)))[0];
+        if (foe) this.give(u, 'atk' + foe.id, { c: 'attack', units: [u.id], target: foe.id });
+        else this.give(u, 'esc' + t.id, { c: 'move', units: [u.id], x: t.door.x, y: t.door.y });
+      }
+    }
     for (const o of goals) {
       const d = o.def;
       const free = () => this.hands(busy);
@@ -94,7 +116,7 @@ class Bot {
           if (!t) break;
           const squad = free();
           squad.forEach((u) => busy.add(u.id));
-          if (t.loc === 'inside') { const b = s.buildings[t.bld]; this.assault(squad, b); }
+          if (t.loc === 'inside') { const b = s.buildings[t.bld]; if (!this.ready(squad, b)) { squad.forEach((u) => busy.delete(u.id)); break; } this.assault(squad, b); }
           else if (t.loc === 'street' || t.loc === 'car') {
             this.cmd({ c: 'stance', units: squad.map((u) => u.id), stance: 'aggressive' });
             for (const u of squad) this.give(u, 'atk' + t.id, { c: 'attack', units: [u.id], target: t.id });
@@ -105,6 +127,7 @@ class Bot {
           const b = w.byTag(d.tag).filter((x) => x.owner !== P).sort((a, c) => dist(a.door, this.hq?.door ?? a.door) - dist(c.door, this.hq?.door ?? c.door))[0];
           if (!b) break;
           const squad = free();
+          if (!this.ready(squad, b)) break; // too strong yet: grow the crew and bleed them first
           squad.forEach((u) => busy.add(u.id));
           this.assault(squad, b);
           break;
@@ -164,12 +187,27 @@ class Bot {
     if (b) this.cmd({ c: 'hireGuard', b: b.id });
   }
 
+  /** Like a player peeking in: storm only with clearly more guns than are inside (or once already at it). */
+  ready(squad: Unit[], b: Building) {
+    if (b.type !== 'hq') return true;
+    if (squad.some((u) => u.order.k === 'goto' && u.order.b === b.id)) return true;
+    const inside = this.s.units.filter((x) => x.fam === b.owner && x.loc === 'inside' && x.bld === b.id).length;
+    const fit = squad.filter((u) => u.hp > u.maxHp * 0.8).length;
+    return fit >= Math.ceil(inside * 1.25) + 1;
+  }
+
   /** Everyone takes over a building together, fighting what comes out. */
   assault(squad: Unit[], b: Building) {
     if (!squad.length) return;
     // wait for the wounded and gather a few before going in
-    const fit = squad.filter((u) => u.hp > u.maxHp * 0.5);
-    if (fit.length < Math.min(3, squad.length)) return;
+    // a headquarters is only stormed by the whole crew at full strength; once in, they stay in
+    const hq = b.type === 'hq';
+    const going = squad.filter((u) => u.order.k === 'goto' && u.order.b === b.id);
+    const fit = squad.filter((u) => u.hp > u.maxHp * (hq && !going.length ? 0.8 : 0.5));
+    if (fit.length < Math.min(hq ? 5 : 3, squad.length)) {
+      if (hq && this.hq) for (const u of squad) if (!going.includes(u) && !(u.loc === 'inside' && u.bld === this.hq.id)) this.give(u, 'home', { c: 'act', units: [u.id], b: this.hq.id, act: 'enter' });
+      if (!going.length) return;
+    }
     this.cmd({ c: 'stance', units: fit.map((u) => u.id), stance: 'aggressive' });
     for (const u of fit) this.give(u, 'take' + b.id, { c: 'act', units: [u.id], b: b.id, act: 'takeover' });
   }
@@ -191,7 +229,8 @@ class Bot {
         // nothing left to extort: hit the weakest rival business
         const r = s.buildings.filter((x) => x.owner && x.owner !== P && BTYPES[x.type].business && x.type !== 'hq' && !x.burned)
           .sort((a, c) => dist(a.door, home) - dist(c.door, home))[0];
-        if (r && free.filter((u) => u.hp > u.maxHp * 0.6).length >= 5) this.assault(free, r);
+        const held = r ? this.s.units.filter((x) => x.fam === r.owner && x.loc === 'inside' && x.bld === r.id).length : 0;
+        if (r && free.filter((u) => u.hp > u.maxHp * 0.7).length >= Math.max(4, held * 2 + 2)) this.assault(free, r);
         else if (this.hq) for (const u of free) if (u.loc !== 'inside') this.give(u, 'home', { c: 'act', units: [u.id], b: this.hq.id, act: 'enter' });
         return;
       }
@@ -283,6 +322,7 @@ class Bot {
     for (const o of this.s.objectives) {
       if (o.done) continue;
       if (o.def.k === 'crack' || o.def.k === 'rob') need.push('safecracker');
+      if (o.def.k === 'destroy' && !o.failed) need.push('arsonist');
     }
     return need;
   }
@@ -297,7 +337,7 @@ class Bot {
     }
     if (crew.length < 9 && s.ads.length) {
       const best = [...s.ads].sort((a, b) => (b.stats.muscle + b.stats.aim) - (a.stats.muscle + a.stats.aim))[0];
-      if (f.money > best.fee + 900 + this.reserve) this.cmd({ c: 'hire', ad: best.id });
+      if (f.money > best.fee + (crew.length < 6 ? 250 : 900) + this.reserve) this.cmd({ c: 'hire', ad: best.id });
     }
   }
 
@@ -395,7 +435,7 @@ function playChapter(def: ChapterDef, save: CampaignSave, seed: number): { a: At
       const c = w.s.units.filter((u) => u.fam === P && u.loc !== 'dead');
       for (const o of w.s.obits.slice(0, 3)) if (!(o as { seen?: 1 }).seen) { (o as { seen?: 1 }).seen = 1; console.log(`   † ${o.name} (${o.fam}) by ${o.by} on ${o.where}`); }
       const tg = w.s.units.filter((u) => u.tag && u.fam !== P).map((u) => `[${u.tag}:${u.loc}${Math.round(u.hp)}]`).join('');
-      console.log(`d${w.s.day} ${w.s.hour.toFixed(1)} $${Math.round(w.s.families[P].money)} ${tg} ` + c.map((u) => `${u.name.split(' ')[0]}:${u.loc[0]}${Math.round(u.hp)}${u.order.k[0]}${(u.order as { act?: string }).act?.slice(0, 3) ?? ''}`).join(' '));
+      console.log(`d${w.s.day} ${w.s.hour.toFixed(1)} $${Math.round(w.s.families[P].money)} ${tg} [rivals ${Object.values(w.s.families).filter((f) => !f.human).map((f) => { const h = w.hqOf(f.id); return `${f.id}:${w.s.units.filter((u) => u.fam === f.id && w.active(u)).length}/$${Math.round(f.money)}${h ? ' hq' + w.s.units.filter((u) => u.loc === 'inside' && u.bld === h.id).length : ''} biz${w.s.buildings.filter((b) => b.owner === f.id).length}`; }).join(' ')} me:biz${w.s.buildings.filter((b) => b.owner === P).length}] ` + c.map((u) => `${u.name.split(' ')[0]}:${u.loc[0]}${Math.round(u.hp)}${u.order.k[0]}${(u.order as { act?: string }).act?.slice(0, 3) ?? ''}`).join(' '));
     }
     w.tick();
   }
@@ -418,7 +458,7 @@ function playChapter(def: ChapterDef, save: CampaignSave, seed: number): { a: At
 }
 
 function pickCrew(save: CampaignSave, slots: number): string[] {
-  const score = (r: CampaignSave['roster'][number]) => r.level * 3 + r.stats.muscle + r.stats.aim + (r.spec === 'safecracker' ? 6 : 0);
+  const score = (r: CampaignSave['roster'][number]) => r.level * 3 + r.stats.muscle + r.stats.aim + (r.spec === 'safecracker' || r.spec === 'arsonist' ? 6 : 0);
   return [...save.roster].filter((r) => !r.hero).sort((a, b) => score(b) - score(a)).slice(0, slots - 1).map((r) => r.id);
 }
 
@@ -464,6 +504,7 @@ function synthSave(diff: Difficulty, def: ChapterDef, seed: number): CampaignSav
   if (idx >= 4) add('safecracker', 'Safecracker', { muscle: 2, aim: 2, charm: 2, stealth: 5 }, 'revolver');
   if (idx >= 3) add('hitman', 'Hitman', { muscle: 3, aim: 6, charm: 1, stealth: 5 }, 'rifle');
   while (save.roster.length < def.slots + 1) add('none', 'Gunman', { muscle: 3 + Math.floor(idx / 2), aim: 4 + Math.floor(idx / 2), charm: 2, stealth: 2 }, idx >= 4 ? 'tommy' : 'shotgun');
+  if (def.objectives.some((o) => o.def.k === 'destroy')) { add('arsonist', 'Arsonist', { muscle: 3, aim: 3, charm: 1, stealth: 5 }, 'revolver'); }
   for (const r of save.roster) { r.level = Math.max(r.level, lvl); for (const k of ['muscle', 'aim'] as const) r.stats[k] = Math.max(r.stats[k], 2 + Math.floor(idx / 2)); }
   if (idx >= 2) save.cars = ['sedan'];
   return save;
@@ -476,13 +517,15 @@ const tries = triesArg >= 0 ? +args[triesArg + 1] : 2;
 const diffs = (['easy', 'normal', 'hard'] as Difficulty[]).filter((d) => !args.some((a) => a in DIFFICULTY) || args.includes(d));
 const t0 = Date.now();
 const summary: string[] = [];
-const each = args.includes('--each');
+const each = args.includes('--each') || args.includes('--only');
+const onlyArg = args.indexOf('--only');
+const only = onlyArg >= 0 ? args[onlyArg + 1].split(',') : null;
 for (const diff of diffs) {
   if (each) {
     // every chapter on its own, from a fitting save, so a wall early on does not hide what comes after
     console.log(`\n=== ${diff.toUpperCase()} (each chapter alone) ===`);
     const line: string[] = [];
-    for (const def of CHAPTERS) {
+    for (const def of CHAPTERS.filter((c) => !only || only.includes(c.id))) {
       let won = 0; const days: number[] = [];
       for (let t = 0; t < tries; t++) {
         const { a } = playChapter(def, synthSave(diff, def, 11 + t), 5000 + def.num * 100 + t);

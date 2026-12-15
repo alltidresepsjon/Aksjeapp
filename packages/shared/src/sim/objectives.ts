@@ -47,6 +47,11 @@ function evaluate(w: World, o: Objective): boolean {
       o.progress = `$${Math.round(earned).toLocaleString('en-US')} / $${d.n.toLocaleString('en-US')}`;
       return earned >= d.n;
     }
+    case 'income': {
+      const got = s.flags['income:' + PLAYER] ?? 0;
+      o.progress = `$${Math.round(got).toLocaleString('en-US')} / $${d.n.toLocaleString('en-US')}`;
+      return got >= d.n;
+    }
     case 'destroy': {
       const bs = w.byTag(d.tag);
       o.progress = `${bs.filter((b) => b.burned).length}/${bs.length}`;

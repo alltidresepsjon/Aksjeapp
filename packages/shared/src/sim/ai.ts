@@ -14,10 +14,16 @@ export interface AiMemory {
   since: number;
   rally: Pt;
   revenge: FamId;
+  /** game time when the next recruit can be hired (a gang cannot replace its dead in an instant) */
+  nextHire?: number;
+  /** most warehouses this family has held: losing them all starves it of new men */
+  whMax?: number;
 }
 
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 const HIRE_COST = 160;
+/** seconds of game time between two recruits (10 s is one game hour) */
+const HIRE_GAP = 14;
 
 export function runAi(w: World, f: Family) {
   const s = w.s;
@@ -32,9 +38,20 @@ export function runAi(w: World, f: Family) {
   for (const e of s.events.slice(-80)) if (e.k === 'capture' && e.prev === f.id && e.fam !== f.id) mem.revenge = e.fam;
 
   // --- hire ---
-  if (f.money >= HIRE_COST && free.length < f.cap) {
+  // New men come in one at a time, every hour or so. A family that has lost all its
+  // warehouses (burned or taken) recruits far slower and keeps fewer men.
+  const wh = own.filter((b) => b.type === 'warehouse' && !b.burned).length;
+  mem.whMax = Math.max(mem.whMax ?? 0, wh);
+  const starved = mem.whMax > 0 && wh === 0;
+  const cap = starved ? Math.floor(f.cap * 0.6) : f.cap;
+  // the cap counts every soldier on the books (posted, on patrol or free), not only the idle ones
+  const strength = mine.filter((u) => !u.boss).length;
+  if (f.money >= HIRE_COST && strength < cap && s.time >= (mem.nextHire ?? 0)) {
+    mem.nextHire = s.time + HIRE_GAP * (starved ? 3 : 1);
     f.money -= HIRE_COST;
-    const at = hq ? hq.door : w.edgePoint(w.rng.pick(['N', 'E'] as const));
+    // a besieged headquarters cannot take in recruits: they come in from the edge of town
+    const besieged = hq && Object.keys(s.flags).some((k) => k.startsWith('work:' + hq.id + ':') && !k.endsWith(':' + f.id) && s.time - (s.flags[k] as number) < 3);
+    const at = hq && !besieged ? hq.door : w.edgePoint(w.rng.pick(['N', 'E'] as const));
     const u = w.addUnit(soldierInit(w.rng, f.id, f.statLo, f.statHi, s.day >= 4 && w.rng.chance(0.25) ? 'tommy' : undefined), w.jitter(at));
     u.stance = 'defensive';
     free.push(u);
