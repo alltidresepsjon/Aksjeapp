@@ -17,9 +17,11 @@ function evaluate(w: World, o: Objective): boolean {
   const fam = s.families[PLAYER];
   const d = o.def;
   const owned = s.buildings.filter((b) => b.owner === PLAYER);
+  // "during this chapter" goals count from the chapter's start (the persistent city keeps the old totals)
+  const base = s.camp?.base;
   switch (d.k) {
     case 'control': {
-      const n = owned.filter((b) => b.type !== 'hq' && BTYPES[b.type].business).length;
+      const n = owned.filter((b) => b.type !== 'hq' && BTYPES[b.type].business && (d.district === undefined || b.district === d.district)).length;
       o.progress = `${Math.min(n, d.n)}/${d.n}`;
       return n >= d.n;
     }
@@ -41,14 +43,18 @@ function evaluate(w: World, o: Objective): boolean {
       o.progress = `${Math.min(n, d.n)}/${d.n}`;
       return n >= d.n;
     }
-    case 'deliver': o.progress = `${Math.min(fam.delivered, d.n)}/${d.n}`; return fam.delivered >= d.n;
+    case 'deliver': {
+      const n = fam.delivered - (base?.delivered ?? 0);
+      o.progress = `${Math.min(n, d.n)}/${d.n}`;
+      return n >= d.n;
+    }
     case 'cash': {
       const earned = Math.max(0, fam.money - (s.flags.startMoney ?? 0));
       o.progress = `$${Math.round(earned).toLocaleString('en-US')} / $${d.n.toLocaleString('en-US')}`;
       return earned >= d.n;
     }
     case 'income': {
-      const got = s.flags['income:' + PLAYER] ?? 0;
+      const got = (s.flags['income:' + PLAYER] ?? 0) - (base?.income ?? 0);
       o.progress = `$${Math.round(got).toLocaleString('en-US')} / $${d.n.toLocaleString('en-US')}`;
       return got >= d.n;
     }
@@ -64,7 +70,11 @@ function evaluate(w: World, o: Objective): boolean {
     }
     case 'crack': return !!s.flags['cracked:' + d.tag];
     case 'free': return !!s.flags['freed:' + d.tag];
-    case 'rob': o.progress = `$${fam.robbed.toLocaleString('en-US')} / $${d.n.toLocaleString('en-US')}`; return fam.robbed >= d.n;
+    case 'rob': {
+      const got = fam.robbed - (base?.robbed ?? 0);
+      o.progress = `$${got.toLocaleString('en-US')} / $${d.n.toLocaleString('en-US')}`;
+      return got >= d.n;
+    }
     case 'car': return s.vehicles.some((v) => !v.dead && v.fam === PLAYER);
   }
   return false;
@@ -132,8 +142,10 @@ export function runScript(w: World) {
       else if (a.k === 'flag') s.flags[a.name] = 1;
       else if (a.k === 'wave') {
         const fam = s.families[a.fam];
-        if (!fam || fam.eliminated) continue;
-        const at = w.edgePoint(a.edge);
+        if (!fam || fam.eliminated || fam.dormant) continue;
+        // in the city a family with an open headquarters sends its men from there; others come in from the edge of the open streets
+        const home = s.camp ? w.hqOf(a.fam) : null;
+        const at = home ? w.pf.nearestWalkable(home.door) : w.edgePoint(a.edge);
         const units = [];
         const n = Math.max(1, a.n + (w.difficulty === 'easy' ? -1 : w.difficulty === 'hard' ? 1 : 0));
         for (let i = 0; i < n; i++) {

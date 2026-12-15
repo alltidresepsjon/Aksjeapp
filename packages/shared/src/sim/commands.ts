@@ -1,4 +1,4 @@
-import type { Act, Racket, StatKey, Stance, VModel } from '../types';
+import type { Act, Difficulty, Racket, StatKey, Stance, VModel, WeaponId } from '../types';
 
 /** Orders a player can send. In multiplayer these are the only thing clients send to the server. */
 export type Command =
@@ -36,4 +36,8 @@ export type Command =
   /** Hire a lawyer for a jailed man's trial. */
   | { c: 'lawyer'; unit: number }
   /** Pay the street for news of a rival family. */
-  | { c: 'rumor'; fam: string };
+  | { c: 'rumor'; fam: string }
+  /** Between chapters (the safehouse): change a gangster's gun, paid at the family's pawn contacts. */
+  | { c: 'equip'; unit: number; weapon: WeaponId }
+  /** Between chapters: how hard the city is from here on. */
+  | { c: 'difficulty'; level: Difficulty };

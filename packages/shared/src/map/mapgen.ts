@@ -13,6 +13,10 @@ export interface LotInfo {
   type: BType;
   owner: string | null;
   tag: string;
+  /** Extra names a chapter can use for several lots at once ("doyle" for doyle1 and doyle2). */
+  groups: string[];
+  /** Index into Layout.districts (-1 when the map has no districts). */
+  district: number;
   floors: number;
   name: string;
   x: number;
@@ -34,6 +38,12 @@ export interface MapData {
   lamps: Pt[];
   trees: Pt[];
   lots: LotInfo[];
+  /** District names (empty for a single-district map). */
+  districts: string[];
+  /** Per tile: a bit for every district whose blocks touch the tile (streets on a border carry both). */
+  dmask: number[];
+  /** Per block (row-major, bw wide): its district index, or -1. */
+  blockDistrict: number[];
 }
 
 export interface Layout {
@@ -41,16 +51,29 @@ export interface Layout {
   streetsH: string[];
   streetsV: string[];
   seed: number;
+  /** For a city of several districts: the district index of every block, and each district's name. */
+  district?: number[][];
+  districts?: string[];
+  /** Street names per street line: h[line][col] for the street above block row `line`, v[line][row] for the one left of column `line`. */
+  names?: { h: string[][]; v: string[][] };
 }
 
-const LOT_RE = /^([a-z-]+)(?:@(\w+))?(?:#([\w-]+))?(?:\*(\d))?(?:!(.+))?$/;
+const LOT_RE = /^([a-z-]+)(?:@(\w+))?(?:#([\w.+-]+))?(?:\*(\d))?(?:!(.+))?$/;
 
-export function parseLot(spec: string): { type: BType; owner: string | null; tag: string; floors: number; name: string } {
+export function parseLot(spec: string): { type: BType; owner: string | null; tag: string; groups: string[]; floors: number; name: string } {
   const m = LOT_RE.exec(spec.trim());
   if (!m) throw new Error('Bad lot spec: ' + spec);
   let t = m[1] === '-' ? 'tenement' : m[1];
   if (!(t in BTYPES)) throw new Error('Unknown building type: ' + t);
-  return { type: t as BType, owner: m[2] ?? null, tag: m[3] ?? '', floors: m[4] ? +m[4] : 0, name: m[5] ?? '' };
+  const [tag, ...groups] = (m[3] ?? '').split('+');
+  return { type: t as BType, owner: m[2] ?? null, tag, groups, floors: m[4] ? +m[4] : 0, name: m[5] ?? '' };
+}
+
+/** Writes a lot spec back (the inverse of parseLot). */
+export function lotSpec(p: ReturnType<typeof parseLot>): string {
+  const type = p.type === 'tenement' ? '-' : p.type;
+  const tag = [p.tag, ...p.groups].filter(Boolean).join('+');
+  return `${type}${p.owner ? '@' + p.owner : ''}${tag ? '#' + tag : ''}${p.floors ? '*' + p.floors : ''}${p.name ? '!' + p.name : ''}`;
 }
 
 export function generateMap(layout: Layout): MapData {
@@ -61,8 +84,9 @@ export function generateMap(layout: Layout): MapData {
   const tiles = new Array<number>(w * h).fill(TILE_ROAD);
   const lots: LotInfo[] = [];
   const rng = new Rng(layout.seed);
-  const streetH = (i: number) => layout.streetsH[i % layout.streetsH.length];
-  const streetV = (i: number) => layout.streetsV[i % layout.streetsV.length];
+  const streetH = (i: number, col: number) => layout.names?.h[i]?.[col] ?? layout.streetsH[i % layout.streetsH.length];
+  const streetV = (i: number, row: number) => layout.names?.v[i]?.[row] ?? layout.streetsV[i % layout.streetsV.length];
+  const districtOf = (bx: number, by: number) => layout.district?.[by]?.[bx] ?? -1;
 
   const fill = (x: number, y: number, s: number, v: number) => {
     for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) tiles[(y + j) * w + x + i] = v;
@@ -84,13 +108,13 @@ export function generateMap(layout: Layout): MapData {
         const mid = size / 2;
         let door: Pt;
         let street: string;
-        if (side === 'S') { door = { x: x + mid, y: y + size + 0.5 }; street = streetH(by + 1); }
-        else if (side === 'N') { door = { x: x + mid, y: y - 0.5 }; street = streetH(by); }
-        else if (side === 'E') { door = { x: x + size + 0.5, y: y + mid }; street = streetV(bx + 1); }
-        else { door = { x: x - 0.5, y: y + mid }; street = streetV(bx); }
+        if (side === 'S') { door = { x: x + mid, y: y + size + 0.5 }; street = streetH(by + 1, bx); }
+        else if (side === 'N') { door = { x: x + mid, y: y - 0.5 }; street = streetH(by, bx); }
+        else if (side === 'E') { door = { x: x + size + 0.5, y: y + mid }; street = streetV(bx + 1, by); }
+        else { door = { x: x - 0.5, y: y + mid }; street = streetV(bx, by); }
         const def = BTYPES[p.type];
         const floors = p.floors || rng.int(def.floors[0], def.floors[1]) + (size === 6 ? 1 : 0);
-        lots.push({ ...p, floors, x, y, size, side, door, street });
+        lots.push({ ...p, floors, x, y, size, side, door, street, district: districtOf(bx, by) });
       };
       if (spec === 'park' || spec === 'water' || spec === 'plaza') {
         fill(ox, oy, BLOCK, spec === 'park' ? TILE_PARK : spec === 'water' ? TILE_WATER : TILE_PLAZA);
@@ -145,7 +169,17 @@ export function generateMap(layout: Layout): MapData {
     if (tiles[y * w + x] === TILE_PARK && rng.chance(0.45)) trees.push({ x: x + rng.range(0.2, 0.8), y: y + rng.range(0.2, 0.8) });
   }
 
-  return { w, h, bw, bh, tiles, streetsH: layout.streetsH, streetsV: layout.streetsV, lamps, trees, lots };
+  // which districts touch each tile: a block owns its own tiles and the street ring around it
+  const dmask = new Array<number>(w * h).fill(0);
+  const blockDistrict: number[] = [];
+  for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
+    const d = districtOf(bx, by);
+    blockDistrict.push(d);
+    if (d < 0) continue;
+    const x0 = bx * PERIOD, y0 = by * PERIOD;
+    for (let y = y0; y < y0 + PERIOD + ROAD; y++) for (let x = x0; x < x0 + PERIOD + ROAD; x++) if (x < w && y < h) dmask[y * w + x] |= 1 << d;
+  }
+  return { w, h, bw, bh, tiles, streetsH: layout.streetsH, streetsV: layout.streetsV, lamps, trees, lots, districts: layout.districts ?? [], dmask, blockDistrict };
 }
 
 export function tileAt(map: MapData, x: number, y: number): number {

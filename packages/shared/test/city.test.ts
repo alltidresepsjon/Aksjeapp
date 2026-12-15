@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BTYPES, CHAPTERS, DISTRICTS, DT, HOUR, activateChapter, citySave, cityLayout, currentChapter, loadCity, newCity, perDay, scheduleAt,
+  settleChapter, toBriefing, toSafehouse, type World,
+} from '../src';
+
+const run = (w: World, seconds: number) => { for (let i = 0; i < seconds / DT; i++) { w.tick(); if (w.s.result) break; } };
+/** Finishes the current chapter the way a won chapter ends (through the real settle code). */
+const winChapter = (w: World) => { w.win('P', 'test'); return settleChapter(w); };
+const next = (w: World) => { toSafehouse(w); toBriefing(w); return activateChapter(w); };
+const bakery = (w: World) => w.byTag('foundry.hq')[0];
+
+describe('one Port Halloran', () => {
+  it('has every chapter building once, with unique durable keys', () => {
+    const w = newCity(1);
+    const keys = w.s.buildings.map((b) => b.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    // one family home only
+    expect(w.s.buildings.filter((b) => b.type === 'hq' && b.owner === 'P').length).toBe(1);
+    expect(bakery(w).name).toBe('Corrado Bakery');
+    for (const id of ['orchard.dhq', 'heights.khq', 'bank.bank', 'larkin.heron', 'mercer.ezio', 'docks.pier9']) expect(w.byTag(id).length, id).toBe(1);
+    // chapter 1's Doyle group is exactly its two buildings
+    expect(w.byTag('foundry.doyle').map((b) => b.tag).sort()).toEqual(['foundry.doyle1', 'foundry.doyle2']);
+    expect(w.byTag('orchard.dwh').length).toBe(2);
+  });
+
+  it('keeps locked districts out of reach and opens a road to each new one from the bakery', () => {
+    const w = newCity(2);
+    const home = bakery(w).door;
+    const mercer = w.byTag('mercer.ezio')[0].door;
+    expect(w.pf.find(home, mercer).length).toBe(0);
+    expect(w.canAct(w.s.units[0], w.byTag('mercer.ezio')[0], 'extort')).toMatch(/not open/);
+    let opened = 1;
+    for (let i = 0; i < CHAPTERS.length; i++) {
+      if (i > 0) { winChapter(w); next(w); opened++; } else activateChapter(w);
+      expect(DISTRICTS.filter((_, d) => w.districtOpen(d)).length).toBe(opened);
+      // every open district: walk there and back, drive there
+      for (let d = 0; d < DISTRICTS.length; d++) {
+        if (!w.districtOpen(d)) continue;
+        const b = w.s.buildings.find((x) => x.district === d && BTYPES[x.type].business && x.type !== 'hq')!;
+        const there = w.pf.find(home, b.door), back = w.pf.find(b.door, home);
+        expect(there.length, `walk to ${DISTRICTS[d].name}`).toBeGreaterThan(0);
+        expect(back.length, `walk back from ${DISTRICTS[d].name}`).toBeGreaterThan(0);
+        expect(w.pf.findRoad(home, b.door).length, `drive to ${DISTRICTS[d].name}`).toBeGreaterThan(0);
+        // a route never crosses a locked tile
+        for (const p of there) expect(w.pf.tileOpen(Math.floor(p.x), Math.floor(p.y))).toBe(true);
+      }
+    }
+  });
+
+  it('schedules a late chapter\'s night events at night, never at once', () => {
+    // chapter 1 at its own start keeps its times exactly
+    expect(scheduleAt(8, 8, 1, 19)).toEqual({ day: 1, hour: 19 });
+    expect(scheduleAt(8, 8, 2, 0.5)).toEqual({ day: 2, hour: 0.5 });
+    // started on day 9 at 15:00: a "day 1, 22:00" raid comes that night, a "day 2, 23:00" raid the night after
+    const now = 8 * 24 + 15;
+    expect(scheduleAt(now, 9, 1, 22)).toEqual({ day: 9, hour: 22 });
+    const t = scheduleAt(now, 8, 2, 23);
+    expect(t.hour).toBe(23);
+    expect((t.day - 1) * 24 + t.hour).toBeGreaterThan(now + 1);
+  });
+
+  it('carries the grocery, its money, Rosie and the car from Foundry Street into Mercer Street', () => {
+    const w = newCity(3);
+    activateChapter(w);
+    const rosie = w.s.units.find((u) => u.name === 'Rosie Ricci')!;
+    const shop = w.s.buildings.find((b) => b.district === 0 && b.type === 'grocer' && !b.owner)!;
+    shop.owner = 'P'; shop.how = 'extort';
+    const v = w.addVehicle('P', 'sedan', w.pf.nearestWalkable(shop.door));
+    const doyleShop = w.byTag('foundry.doyle2')[0];
+    doyleShop.owner = 'P';
+    run(w, HOUR * 3);
+    const cash = w.s.families.P.money;
+    const rep = winChapter(w);
+    expect(rep.reward).toBe(CHAPTERS[0].reward);
+    expect(w.s.families.P.money).toBe(cash + CHAPTERS[0].reward);
+    // a second settle pays nothing more
+    settleChapter(w);
+    expect(w.s.families.P.money).toBe(cash + CHAPTERS[0].reward);
+    const saved = JSON.parse(JSON.stringify(citySave(w)));
+    const w2 = loadCity(saved);
+    next(w2);
+    expect(currentChapter(w2)?.id).toBe('c2');
+    expect(w2.s.buildings[shop.id].owner).toBe('P');
+    expect(w2.s.buildings[doyleShop.id].owner).toBe('P');
+    expect(w2.s.units.find((u) => u.id === rosie.id)?.name).toBe('Rosie Ricci');
+    expect(w2.s.vehicles.find((x) => x.id === v.id)?.x).toBeCloseTo(v.x);
+    // the old car counts for "Get a car"
+    run(w2, 2);
+    expect(w2.s.objectives.find((o) => o.id === 'c2.o1')!.done).toBe(true);
+    // the grocery still earns
+    const m0 = w2.s.families.P.money;
+    run(w2, HOUR * 4);
+    expect(w2.s.families.P.money).not.toBe(m0);
+    expect(perDay(w2)).toBeGreaterThan(0);
+    // and Nico can walk from Mercer back to the shop
+    const ezio = w2.byTag('mercer.ezio')[0];
+    expect(w2.pf.find(ezio.door, shop.door).length).toBeGreaterThan(0);
+  });
+
+  it('measures "during this chapter" goals from the chapter start', () => {
+    const w = newCity(4);
+    activateChapter(w); winChapter(w); next(w); winChapter(w);
+    w.s.families.P.delivered = 25; // old deliveries
+    w.s.flags['income:P'] = 9000;
+    next(w);
+    expect(currentChapter(w)?.id).toBe('c3');
+    run(w, 2);
+    expect(w.s.objectives.find((o) => o.id === 'c3.o3')!.done).toBe(false);
+    expect(w.s.objectives.find((o) => o.id === 'c3.o4')!.done).toBe(false);
+  });
+
+  it('levels a recruit the same way as everyone else', () => {
+    const w = newCity(5);
+    activateChapter(w);
+    const ad = w.s.ads[0];
+    w.s.families.P.money = 5000;
+    expect(w.command('P', { c: 'hire', ad: ad.id })).toBeNull();
+    const u = w.s.units[w.s.units.length - 1];
+    u.xp = 80; u.level = 1;
+    const rep = winChapter(w);
+    expect(u.level).toBe(2);
+    expect(u.xp).toBe(20);
+    expect(rep.hired).toContain(u.name);
+  });
+
+  it('builds the same city every time', () => {
+    expect(JSON.stringify(cityLayout())).toBe(JSON.stringify(cityLayout()));
+  });
+});

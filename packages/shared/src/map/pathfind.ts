@@ -45,6 +45,10 @@ class Heap {
 export class PathFinder {
   map: MapData;
   walk: Uint8Array;
+  /** Walkable ignoring locked districts. */
+  private base: Uint8Array;
+  /** Open district mask in force (-1: everything open). */
+  openMask = -1;
   private g: Float32Array;
   private from: Int32Array;
   private seen: Uint32Array;
@@ -55,9 +59,27 @@ export class PathFinder {
     const n = map.w * map.h;
     this.walk = new Uint8Array(n);
     for (let i = 0; i < n; i++) this.walk[i] = walkable(map.tiles[i]) ? 1 : 0;
+    this.base = this.walk.slice();
     this.g = new Float32Array(n);
     this.from = new Int32Array(n);
     this.seen = new Uint32Array(n);
+  }
+
+  /**
+   * Locks every tile no open district touches: nobody walks, drives, spawns or routes through a locked district.
+   * Streets on the border of an open district stay open from both sides.
+   */
+  setOpen(mask: number) {
+    this.openMask = mask;
+    const dm = this.map.dmask;
+    for (let i = 0; i < this.walk.length; i++) this.walk[i] = this.base[i] && (mask === -1 || !dm.length || (dm[i] & mask) !== 0) ? 1 : 0;
+  }
+  /** True when the tile is in (or on the edge of) an open district. */
+  tileOpen(tx: number, ty: number): boolean {
+    const dm = this.map.dmask;
+    if (this.openMask === -1 || !dm.length) return true;
+    if (tx < 0 || ty < 0 || tx >= this.map.w || ty >= this.map.h) return false;
+    return (dm[ty * this.map.w + tx] & this.openMask) !== 0;
   }
 
   isWalk(tx: number, ty: number): boolean {
@@ -160,7 +182,7 @@ export class PathFinder {
    */
   findRoad(start: Pt, goal: Pt): Pt[] {
     const { w, h, tiles } = this.map;
-    const road = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && tiles[y * w + x] === TILE_ROAD;
+    const road = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && tiles[y * w + x] === TILE_ROAD && this.walk[y * w + x] === 1;
     const snap = (p: Pt): Pt | null => {
       const tx = Math.floor(p.x), ty = Math.floor(p.y);
       if (road(tx, ty)) return { x: tx, y: ty };

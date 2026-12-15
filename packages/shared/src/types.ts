@@ -154,6 +154,14 @@ export interface Building {
   style: number;
   seed: number;
   alarm: number;
+  /** City district index (-1 on a single-district map). */
+  district?: number;
+  /** Extra durable names for a group of buildings ("foundry.doyle"). */
+  groups?: string[];
+  /** Durable id: the same place keeps it in every chapter ("foundry.hq", or "foundry.b42" when untagged). */
+  key?: string;
+  /** How the family first got it (for the business list). */
+  how?: 'start' | 'extort' | 'takeover' | 'buy';
 }
 
 export interface Vehicle {
@@ -203,6 +211,8 @@ export interface Family {
   income: number;
   /** Standing with ordinary people, −100 (public enemy) … +100 (pillar of the community). */
   rep: number;
+  /** Not on the board yet: no AI, no stipend, no wages until a chapter brings the family in. */
+  dormant?: boolean;
 }
 
 export interface Ad {
@@ -231,7 +241,7 @@ export type GameEvent =
   | { id: number; k: 'arrest'; x: number; y: number; fam: FamId; name: string };
 
 export type ObjDef =
-  | { k: 'control'; n: number }
+  | { k: 'control'; n: number; district?: number }
   | { k: 'defend'; tag: string; untilDay: number; untilHour: number }
   | { k: 'kidnap'; tag: string }
   | { k: 'interrogate'; tag: string }
@@ -279,8 +289,58 @@ export type Difficulty = 'easy' | 'normal' | 'hard';
 /** A gun lying in the street, dropped by someone who died. */
 export interface Drop { id: number; x: number; y: number; weapon: WeaponId; /** world time when it is gone (someone else took it) */ until: number }
 
+/** The campaign's own record inside the one persistent city (see World.activateChapter / settleChapter). */
+export interface CampaignState {
+  /** The chapter being played (or about to be, during the briefing). */
+  chapter: number;
+  phase: 'briefing' | 'mission' | 'report' | 'safehouse' | 'ended';
+  /** Chapters whose people and places have been brought into the city (each happens once). */
+  started: string[];
+  /** Chapters already paid out (rewards and experience are given once). */
+  settled: string[];
+  /** Values at the start of the current chapter, to measure "during this chapter" goals. */
+  base: { time: number; day: number; money: number; delivered: number; robbed: number; income: number; nextId: number; kills: number };
+  heroFirst: string;
+  familyName: string;
+  stats: { days: number; kills: number; lost: number; earned: number };
+  lastReport: CityReport | null;
+  /** Hall of Fame entry written. */
+  fame: boolean;
+  /** An advance on the next payout (taken when a goal cannot be paid for): repaid from the next chapter's reward. */
+  advance: number;
+  /** Chapters an advance was already given in (once per chapter). */
+  advanced: string[];
+}
+
+export interface CityReport {
+  chapter: string;
+  won: boolean;
+  text: string;
+  /** cash at the end minus cash at the start of the chapter, before the reward */
+  earned: number;
+  reward: number;
+  repaid: number;
+  dead: string[];
+  levelUps: { name: string; level: number }[];
+  xp: { name: string; xp: number }[];
+  hired: string[];
+  money: number;
+  businesses: number;
+  perDay: number;
+  crew: number;
+  cars: number;
+  day: number;
+  hour: number;
+}
+
 export interface WorldState {
   mode: 'campaign' | 'turf';
+  /** Bit mask of the open city districts (-1: every tile is open, as on a single-district map). */
+  open?: number;
+  /** Hour of day at time 0 (the clock runs on from here for the whole campaign). */
+  clock0?: number;
+  /** Present on the persistent campaign city. */
+  camp?: CampaignState;
   chapter: string;
   tick: number;
   time: number;

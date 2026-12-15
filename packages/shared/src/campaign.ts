@@ -46,7 +46,7 @@ export function personalize(text: string, save: Pick<CampaignSave, 'heroFirst' |
   if (first === 'Nico' && fam === 'Corrado') return text;
   return text.replace(/\bNico\b/g, first).replace(/\bCorrado(s?)\b/g, (_m, pl) => fam + pl).replace(/\bCORRADO(S?)\b/g, (_m, pl) => fam.toUpperCase() + pl);
 }
-export function personalizeChapter(def: ChapterDef, save: CampaignSave): ChapterDef {
+export function personalizeChapter(def: ChapterDef, save: Pick<CampaignSave, 'heroFirst' | 'familyName'>): ChapterDef {
   return JSON.parse(personalize(JSON.stringify(def), save));
 }
 

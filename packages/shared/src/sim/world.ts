@@ -40,6 +40,8 @@ export interface WorldInit {
   news: string[];
   timeLimitDay?: number;
   difficulty?: Difficulty;
+  /** The persistent campaign city: which districts are open, and families not yet on the board. */
+  city?: { open: number; dormant: FamId[] };
 }
 
 /** How each difficulty changes the odds. Damage is what the player's people take from rivals. */
@@ -92,6 +94,9 @@ export class World {
         burned: false, fire: 0, safe: l.type === 'bank' ? 5000 : 0, cracked: false, tag: l.tag,
         hqOf: l.type === 'hq' ? l.owner : null, price: def.price * (l.size === 6 ? 1.6 : 1),
         style: rng.int(0, 7), seed: rng.int(1, 1e9), alarm: 0,
+        district: l.district, groups: l.groups.length ? l.groups : undefined,
+        key: l.tag || (l.district >= 0 ? `d${l.district}.b${i}` : `b${i}`),
+        how: l.owner ? 'start' : undefined,
       };
     });
     // the sea front: a pleasure pier you can buy or take, and a landing where smugglers' boats tie up
@@ -102,10 +107,14 @@ export class World {
         id: buildings.length, type, name, x: site.x, y: site.y, size: site.size, floors: 1, door: site.door, side: 'S',
         street: 'The Boardwalk', owner: null, prog: {}, manager: null, candidates: [], racket: null, shut: 0, stock: 0,
         burned: false, fire: 0, safe: 0, cracked: false, tag: type, hqOf: null, price: def.price, style: 0, seed: rng.int(1, 1e9), alarm: 0,
+        district: this.districtAt(site.door), key: type,
       });
     };
     if (sites.amusement) addEdge('amusement', sites.amusement, 'Halloran Pleasure Pier');
     if (sites.landing) addEdge('landing', sites.landing, 'Boardwalk Landing');
+    // a tag shared by several lots (two warehouses "dwh") gets a running number in the durable key
+    const seenKey = new Map<string, number>();
+    for (const b of buildings) { const k = b.key ?? ''; const n = seenKey.get(k) ?? 0; seenKey.set(k, n + 1); if (n) b.key = `${k}#${n + 1}`; }
     const used = new Set<string>();
     for (const b of buildings) {
       let n = b.name;
@@ -124,6 +133,7 @@ export class World {
         reveal: 0, robbed: 0, delivered: 0, aggression: f.human ? f.aggression : Math.min(0.95, f.aggression * D.aiAggr),
         cap: f.human ? f.cap : Math.max(2, f.cap + D.aiCap), statLo: f.statLo, statHi: f.statHi,
         nextAi: 2 + Object.keys(families).length * 0.7, edge: !!f.edge || !hq, income: 0, rep: 0,
+        dormant: init.city?.dormant.includes(f.id) || undefined,
       };
     }
     this.s = {
@@ -133,7 +143,9 @@ export class World {
       objectives: init.objectives.map((o): Objective => ({ id: o.id, text: o.text, def: o.def, optional: !!o.optional, after: o.after ?? '', done: false, failed: false, progress: '' })),
       script: init.script.map((t) => ({ ...t, fired: false })),
       flags: {}, nextId: 1, copTimer: 0, result: null, fog: init.fog, timeLimitDay: init.timeLimitDay ?? 0, interrupt: 0, rain: 0, drops: [], obits: [], verdicts: [], ledger: {},
+      open: init.city ? init.city.open : -1, clock0: init.startHour,
     };
+    this.pf.setOpen(this.s.open ?? -1);
     for (const b of buildings) this.refreshCandidates(b);
     const human = init.families.find((f) => f.human);
     if (human) this.s.flags.startMoney = human.money;
@@ -167,6 +179,9 @@ export class World {
   /** Replace this freshly built world's state with a saved one (same chapter/map). */
   restore(save: WorldSave) {
     this.s = save.s;
+    if (this.s.clock0 !== undefined) this.startHour = this.s.clock0;
+    if (this.s.flags.bribeMult) this.bribeMult = this.s.flags.bribeMult;
+    this.pf.setOpen(this.s.open ?? -1);
     this.rng.s = save.rng;
     this.fired = [...save.fired];
     this.difficulty = save.difficulty;
@@ -183,9 +198,38 @@ export class World {
   anyUnit(id: number): Unit | undefined { return this.unitIdx.get(id); }
   vehicle(id: number): Vehicle | undefined { return this.s.vehicles.find((v) => v.id === id && !v.dead); }
   building(id: number): Building | undefined { return this.s.buildings[id]; }
-  byTag(tag: string): Building[] { return this.s.buildings.filter((b) => b.tag === tag || (tag && b.tag.startsWith(tag))); }
+  /**
+   * Buildings by durable tag or group. On the city map a tag matches exactly (or a declared group), never by prefix,
+   * so "doyle" in chapter 1 can never pick up a Doyle building opened later. Single-district maps keep the old prefix match.
+   */
+  byTag(tag: string): Building[] {
+    if (!tag) return [];
+    if (this.map.districts.length) return this.s.buildings.filter((b) => b.tag === tag || !!b.groups?.includes(tag));
+    return this.s.buildings.filter((b) => b.tag === tag || b.tag.startsWith(tag));
+  }
+  /** District of a point (-1 off the district grid). */
+  districtAt(p: Pt): number {
+    const bx = Math.floor((p.x - 1) / PERIOD), by = Math.floor((p.y - 1) / PERIOD);
+    const m = this.map;
+    if (!m.blockDistrict.length) return -1;
+    const cx = Math.max(0, Math.min(m.bw - 1, bx)), cy = Math.max(0, Math.min(m.bh - 1, by));
+    return m.blockDistrict[cy * m.bw + cx];
+  }
+  /** Is this building in an open district (always true on a single-district map)? */
+  isOpenB(b: Building): boolean {
+    const o = this.s.open ?? -1;
+    return o === -1 || b.district === undefined || b.district < 0 || ((o >> b.district) & 1) === 1;
+  }
+  districtOpen(d: number): boolean { const o = this.s.open ?? -1; return o === -1 || d < 0 || ((o >> d) & 1) === 1; }
+  /** A family that is on the board (not knocked out, not waiting for its chapter). */
+  famLive(f: Family | undefined): boolean { return !!f && !f.eliminated && !f.dormant; }
   fam(id: FamId): Family | undefined { return this.s.families[id]; }
-  hqOf(fam: FamId): Building | null { const f = this.s.families[fam]; return f && f.hq >= 0 ? this.s.buildings[f.hq] : null; }
+  /** The family's headquarters, if it stands in an open district. */
+  hqOf(fam: FamId): Building | null {
+    const f = this.s.families[fam];
+    const b = f && f.hq >= 0 ? this.s.buildings[f.hq] : null;
+    return b && this.isOpenB(b) ? b : null;
+  }
   absHour(): number { return this.startHour + this.s.time / HOUR; }
   night(): boolean { return isNight(this.s.hour); }
   alive(u: Unit) { return u.loc !== 'dead'; }
@@ -218,6 +262,7 @@ export class World {
     return v;
   }
   edgePoint(edge: 'N' | 'S' | 'E' | 'W'): Pt {
+    if ((this.s.open ?? -1) !== -1 && this.map.dmask.length) return this.openEdge(edge);
     const { w, h, bw, bh } = this.map;
     const lane = (n: number) => this.rng.int(0, n) * PERIOD + 1;
     let p: Pt;
@@ -227,6 +272,30 @@ export class World {
     else p = { x: w - 0.6, y: lane(bh) };
     return this.pf.nearestWalkable(p);
   }
+  private edgeCache: { mask: number; pts: Pt[] } | null = null;
+  /**
+   * A street where the open part of the city meets a locked district (or the map edge), on the given side:
+   * rivals "from out of town" walk in from the parts of the city the player has not reached yet.
+   */
+  openEdge(edge: 'N' | 'S' | 'E' | 'W'): Pt {
+    const mask = this.s.open ?? -1;
+    const { w, h, tiles } = this.map;
+    if (!this.edgeCache || this.edgeCache.mask !== mask) {
+      const pts: Pt[] = [];
+      for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+        if (!this.pf.isWalk(x, y) || tiles[y * w + x] !== 0) continue;
+        const border = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !this.pf.tileOpen(x + dx * 2, y + dy * 2));
+        if (border) pts.push({ x: x + 0.5, y: y + 0.5 });
+      }
+      this.edgeCache = { mask, pts };
+    }
+    const pts = this.edgeCache.pts;
+    if (!pts.length) return this.pf.nearestWalkable({ x: w / 2, y: h / 2 });
+    const key = (p: Pt) => (edge === 'N' ? -p.y : edge === 'S' ? p.y : edge === 'W' ? -p.x : p.x);
+    const sorted = pts.slice().sort((a, b) => key(b) - key(a));
+    return this.rng.pick(sorted.slice(0, Math.max(1, Math.ceil(sorted.length * 0.25))));
+  }
+
   spawnNpc(n: NpcSetup) {
     const bs = this.byTag(n.at);
     const b = bs[0];
@@ -291,7 +360,7 @@ export class World {
 
     for (const fid of s.order) {
       const f = s.families[fid];
-      if (!f || f.human || f.eliminated) continue;
+      if (!f || f.human || f.eliminated || f.dormant) continue;
       f.nextAi -= DT;
       if (f.nextAi <= 0) { f.nextAi = 2; runAi(this, f); }
     }
@@ -304,7 +373,7 @@ export class World {
     this.combat();
     this.police();
     this.upkeep();
-    for (const b of s.buildings) this.tickBuilding(b);
+    for (const b of s.buildings) if (this.isOpenB(b)) this.tickBuilding(b);
     if (s.tick % 5 === 0) { runScript(this); checkObjectives(this); }
     // trim
     if (s.events.length > 400) s.events.splice(0, s.events.length - 400);
@@ -320,7 +389,7 @@ export class World {
     const s = this.s;
     const earned: Record<FamId, number> = {};
     for (const b of s.buildings) {
-      if (!b.owner || b.burned || !s.families[b.owner]) continue;
+      if (!b.owner || b.burned || !s.families[b.owner] || !this.isOpenB(b) || s.families[b.owner].dormant) continue;
       const def = BTYPES[b.type];
       const fam = s.families[b.owner];
       const mgr = b.manager ? 1 + b.manager.skill * 0.08 : fam.human ? 1 : 1.15;
@@ -348,7 +417,7 @@ export class World {
       if (hq && amt > 0) this.ev({ k: 'cash', x: hq.door.x, y: hq.door.y, amount: amt, fam: fid } as GameEvent);
     }
     // AI families without HQs on the map get a stipend from "back home"
-    for (const f of Object.values(s.families)) if (!f.human && f.edge && !f.eliminated) f.money += 12;
+    for (const f of Object.values(s.families)) if (!f.human && (f.edge || !this.hqOf(f.id)) && this.famLive(f)) f.money += 12;
 
     if (h === 0) this.news(`Midnight on ${this.map.streetsH[0]}. ${this.rng.pick(['The speakeasies are full.', 'Gin flows like the harbor tide.', 'A saxophone wails somewhere.'])}`);
     if (h === 6) this.morning();
@@ -360,7 +429,7 @@ export class World {
   morning() {
     const s = this.s;
     for (const f of Object.values(s.families)) {
-      if (f.eliminated) continue;
+      if (!this.famLive(f)) continue;
       let wages = 0;
       for (const u of s.units) if (u.fam === f.id && this.active(u)) wages += u.wage;
       for (const b of s.buildings) if (b.owner === f.id && b.manager) wages += b.manager.wage;
@@ -404,7 +473,7 @@ export class World {
   raids() {
     const s = this.s;
     for (const b of s.buildings) {
-      if (!b.racket || !b.owner || b.shut > 0) continue;
+      if (!b.racket || !b.owner || b.shut > 0 || !this.isOpenB(b)) continue;
       const f = s.families[b.owner];
       if (!f || f.payroll.precinct > 0) continue;
       const crew = s.units.filter((u) => u.fam === f.id && this.active(u));
@@ -552,7 +621,7 @@ export class World {
   /** Some nights a smugglers' boat ties up at the landing with crates to sell. */
   boatHour(h: number) {
     const b = this.s.buildings.find((x) => x.type === 'landing');
-    if (!b) return;
+    if (!b || !this.isOpenB(b)) return;
     if (h === 21 && this.rng.chance(0.55)) {
       b.stock = this.rng.int(8, 16);
       this.s.flags.boat = 1;
@@ -774,6 +843,7 @@ export class World {
     const def = BTYPES[b.type];
     const fam = this.s.families[u.fam];
     const night = this.night();
+    if (!this.isOpenB(b)) return 'That part of the city is not open to you yet.';
     switch (act) {
       case 'enter': return b.owner === u.fam && !b.burned ? null : 'You can only go inside your own buildings.';
       case 'extort':
@@ -991,6 +1061,8 @@ export class World {
     const s = this.s;
     const prev = b.owner;
     b.owner = fam;
+    const act = (workers[0]?.order as { act?: string } | undefined)?.act;
+    b.how = act === 'buy' ? 'buy' : act === 'extort' ? 'extort' : 'takeover';
     b.prog = {};
     b.manager = null;
     b.shut = 0;
@@ -1424,11 +1496,14 @@ export class World {
   // ---------- police ----------
   police() {
     const s = this.s;
-    const precinct = s.buildings.find((b) => b.type === 'precinct');
-    if (!precinct) return;
     const cops = s.units.filter((u) => u.cop && u.loc === 'street');
     const wanted = s.units.filter((u) => !u.cop && (u.loc === 'street' || u.loc === 'car') && u.heat >= HEAT_WANTED && (s.families[u.fam]?.payroll.precinct ?? 0) <= 0 && !(u.heldBy && u.heldBy !== u.fam));
     const alarms = s.buildings.filter((b) => b.alarm > 0);
+    // the police come from the open precinct nearest the trouble
+    const trouble = wanted[0] ? this.pos(wanted[0]) : alarms[0]?.door ?? cops[0] ?? null;
+    const precinct = s.buildings.filter((b) => b.type === 'precinct' && this.isOpenB(b))
+      .sort((a, b) => (trouble ? dist(a.door, trouble) - dist(b.door, trouble) : 0))[0];
+    if (!precinct) return;
     const maxHeat = wanted.reduce((a, u) => Math.max(a, u.heat), 0);
     const want = Math.min(7, (wanted.length ? 1 + Math.floor((maxHeat - HEAT_WANTED) / 12) : 0) + alarms.length * 3);
     s.copTimer -= DT;
@@ -1544,7 +1619,7 @@ export class World {
     };
     const sight = (this.night() ? NIGHT_SIGHT : SIGHT) * (this.s.rain ? 0.75 : 1);
     for (const u of this.s.units) if (u.fam === fam && (u.loc === 'street' || u.loc === 'car' || u.loc === 'inside')) mark(this.pos(u), u.loc === 'inside' ? BUILDING_SIGHT : sight);
-    for (const b of this.s.buildings) if (b.owner === fam) mark(b.door, BUILDING_SIGHT);
+    for (const b of this.s.buildings) if (b.owner === fam && this.isOpenB(b)) mark(b.door, BUILDING_SIGHT);
     return vis;
   }
   visibleTo(fam: FamId, vis: Uint8Array, p: Pt): boolean {
@@ -1562,7 +1637,13 @@ export class World {
   command(fam: FamId, cmd: Command): string | null {
     const s = this.s;
     const f = s.families[fam];
-    if (!f || f.eliminated || s.result) return 'Not possible now.';
+    if (!f || f.eliminated) return 'Not possible now.';
+    // between chapters the clock is stopped: only the safehouse's own business is open
+    const between = !!s.camp && s.camp.phase !== 'mission';
+    const SAFE = ['hire', 'fire', 'skill', 'equip', 'difficulty', 'bail', 'lawyer'];
+    if (s.result && !(between && SAFE.includes(cmd.c))) return 'Not possible now.';
+    if (between && !SAFE.includes(cmd.c)) return 'The clock is stopped. Start the chapter first.';
+    if (!between && (cmd.c === 'equip' || cmd.c === 'difficulty')) return 'Only between chapters, at the safehouse.';
     const mine = (ids: number[]) => ids.map((id) => this.unit(id)).filter((u): u is Unit => !!u && u.fam === fam && (u.loc === 'street' || u.loc === 'inside' || u.loc === 'car'));
     switch (cmd.c) {
       case 'pickup': {
@@ -1829,6 +1910,23 @@ export class World {
         const where = boss ? (boss.loc === 'inside' ? `inside ${s.buildings[boss.bld]?.name}` : `around ${this.nearestStreet(this.pos(boss))}`) : 'nowhere to be found';
         const men = s.units.filter((u) => u.fam === r.id && this.active(u)).length;
         this.toast(fam, `Word is the ${r.short}s have about ${men} men out. ${boss ? `${boss.name} is ${where}.` : ''} Their people show on your map for six hours.`, boss ? this.pos(boss) : undefined);
+        return null;
+      }
+      case 'equip': {
+        const u = this.anyUnit(cmd.unit);
+        if (!u || u.fam !== fam || u.loc === 'dead') return 'Not ours.';
+        const def = WEAPONS[cmd.weapon];
+        if (!def || u.weapon === cmd.weapon) return null;
+        if (f.money < def.price) return 'Not enough cash.';
+        f.money -= def.price;
+        this.book(fam, 'other', def.price);
+        u.weapon = cmd.weapon;
+        return null;
+      }
+      case 'difficulty': {
+        if (!DIFFICULTY[cmd.level]) return 'Unknown difficulty.';
+        this.difficulty = cmd.level;
+        s.flags.difficulty = ['easy', 'normal', 'hard'].indexOf(cmd.level);
         return null;
       }
       case 'skill': {

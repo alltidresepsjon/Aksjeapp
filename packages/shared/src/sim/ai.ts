@@ -32,7 +32,8 @@ export function runAi(w: World, f: Family) {
   const hq = w.hqOf(f.id);
   const mine = s.units.filter((u) => u.fam === f.id && w.active(u) && !u.guard && !u.cop && !(u.heldBy && u.heldBy !== u.fam));
   const free = mine.filter((u) => !u.behavior && !(u.boss && u.tag));
-  const own = s.buildings.filter((b) => b.owner === f.id);
+  // only what stands in the open part of the city counts: locked districts are asleep
+  const own = s.buildings.filter((b) => b.owner === f.id && w.isOpenB(b));
 
   // remember who hurt us last
   for (const e of s.events.slice(-80)) if (e.k === 'capture' && e.prev === f.id && e.fam !== f.id) mem.revenge = e.fam;
@@ -156,7 +157,7 @@ export function runAi(w: World, f: Family) {
     const loner = available().find((u) => u.order.k === 'idle' && u.loc === 'street' && u.stats.charm >= 2 && !mem!.squad.includes(u.id));
     const home = hq ? hq.door : own[0]?.door;
     if (loner && home) {
-      const n = s.buildings.filter((b) => !b.owner && !b.burned && BTYPES[b.type].business && b.type !== 'hq' && dist(b.door, home) < 16)
+      const n = s.buildings.filter((b) => !b.owner && !b.burned && BTYPES[b.type].business && b.type !== 'hq' && w.isOpenB(b) && dist(b.door, home) < 16)
         .sort((a, b) => dist(a.door, loner) - dist(b.door, loner))[0];
       if (n) w.order(loner, { k: 'goto', b: n.id, act: 'extort' });
     }
@@ -181,7 +182,7 @@ function pickTarget(w: World, f: Family, from: Pt, strength: number, revenge: Fa
   const s = w.s;
   let best: Building | null = null, bestScore = -1e9;
   for (const b of s.buildings) {
-    if (b.owner === f.id || b.burned) continue;
+    if (b.owner === f.id || b.burned || !w.isOpenB(b)) continue;
     const def = BTYPES[b.type];
     if (!def.business) continue;
     const owner = b.owner ? s.families[b.owner] : null;
