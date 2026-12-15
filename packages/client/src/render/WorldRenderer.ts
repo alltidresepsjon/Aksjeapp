@@ -43,7 +43,7 @@ function walkFrame(us: USprite, x: number, y: number, walking: boolean): number 
   return walking ? WALK[Math.floor((us.walked ?? 0) / STRIDE) % WALK.length] : 0;
 }
 interface CarFrame { tex: Texture; ax: number; ay: number; s: number; flip: boolean; tintable: boolean }
-interface VSprite { root: Container; body: Sprite; key: string; frames: CarFrame[]; head: Sprite; seen: number; color?: number; shadow?: Graphics; sFace?: number; odo?: number; lx?: number; ly?: number }
+interface VSprite { root: Container; body: Sprite; key: string; frames: CarFrame[]; head: Sprite; seen: number; color?: number; shadow?: Graphics; sFace?: number; odo?: number; lx?: number; ly?: number; h?: number }
 
 const CIV_COATS = [0x6a5a4a, 0x4a5a6a, 0x7a6a50, 0x5a4a5a, 0x3a4a3a, 0x8a7a6a, 0x5a5048, 0x6a4038];
 const CIV_CARS = [0x2a2a2a, 0x4a3a2a, 0x2a3a4a, 0x5a2a2a, 0x3a4a3a, 0xc9a23a, 0x2a2a3a];
@@ -219,7 +219,7 @@ export class WorldRenderer {
         const along = dy !== 0 ? (rnd() < 0.5 ? 0 : 2) : (rnd() < 0.5 ? 1 : 3);
         const color = CIV_CARS[Math.floor(rnd() * CIV_CARS.length)];
         const frames = this.carTex('park-' + color, color, rnd() < 0.2 ? 'roadster' : 'sedan');
-        const fr = frames[along];
+        const fr = frames[along * 2];
         const sp = new Sprite(fr.tex);
         this.applyCar(sp, fr, color, 0xffffff);
         this.parked.push({ sp, fr, color });
@@ -362,12 +362,23 @@ export class WorldRenderer {
     const front = this.pack?.car(model, 'front') ?? (model === 'taxi' ? this.pack?.car('sedan', 'front') : null);
     const rear = this.pack?.car(model, 'rear') ?? (model === 'taxi' ? this.pack?.car('sedan', 'rear') : null);
     if (front && rear) {
-      const f = (tex: Texture, flip: boolean): CarFrame => ({ tex, ax: 0.5, ay: 0.8, s: CAR_W / tex.width, flip, tintable: true });
-      return [f(front, false), f(front, true), f(rear, true), f(rear, false)];
+      const f = (tex: Texture, flip: boolean, w = 1, ay = 0.8): CarFrame => ({ tex, ax: 0.5, ay, s: (CAR_W * w) / tex.width, flip, tintable: true });
+      // eight headings, clockwise on screen from down-right: the in-between views show while a car turns
+      // (in a 2:1 projection a car seen nose-on is about 0.4 as wide as at three-quarters, side-on about as wide)
+      const pick = (view: 'down' | 'up' | 'side') => this.pack?.car(model, view) ?? (model === 'taxi' ? this.pack?.car('sedan', view) : null);
+      const down = pick('down'), up = pick('up'), side = pick('side');
+      const F = [f(front, false), f(front, true), f(rear, true), f(rear, false)];
+      return [
+        F[0], down ? f(down, false, 0.42, 0.62) : F[0],
+        F[1], side ? f(side, true, 1, 0.86) : F[1],
+        F[2], up ? f(up, false, 0.46, 0.6) : F[2],
+        F[3], side ? f(side, false, 1, 0.86) : F[3],
+      ];
     }
     let t = this.carCache.get(key);
     if (!t) {
       t = [0, 1, 2, 3].map((d) => { const fr = carFrame({ body: color, model: model as 'sedan' }, d); return { tex: Texture.from(fr.cv), ax: fr.ox / (fr.cv.width / SPRITE_RES), ay: fr.oy / (fr.cv.height / SPRITE_RES), s: 1 / SPRITE_RES, flip: false, tintable: false }; });
+      t = [t[0], t[0], t[1], t[1], t[2], t[2], t[3], t[3]];
       this.carCache.set(key, t);
     }
     return t;
@@ -721,7 +732,12 @@ export class WorldRenderer {
       const sp = toScreen(p.x, p.y);
       vs.root.position.set(sp.x, sp.y);
       vs.root.zIndex = p.x + p.y + 0.001;
-      const fr = vs.frames[v.face] ?? vs.frames[0];
+      // turn smoothly: the shown heading swings towards the car's real one through the in-between views
+      const goal = v.face * 2;
+      if (vs.h === undefined) vs.h = goal;
+      const diff = ((goal - vs.h + 12) % 8) - 4;
+      vs.h = (vs.h + Math.sign(diff) * Math.min(Math.abs(diff), dt * 11) + 8) % 8;
+      const fr = vs.frames[Math.round(vs.h) % 8] ?? vs.frames[0];
       this.applyCar(vs.body, fr, vs.color ?? color, ambient);
       // a footprint shadow on the road along the car's heading, so it sits on the street instead of floating
       if (vs.shadow && vs.sFace !== v.face) {
@@ -793,7 +809,11 @@ export class WorldRenderer {
       s.root.visible = seen(w.x, w.y);
       if (w.car) {
         const vs = s as VSprite;
-        const fr = vs.frames[w.dir];
+        const goal = w.dir * 2;
+        if (vs.h === undefined) vs.h = goal;
+        const diff = ((goal - vs.h + 12) % 8) - 4;
+        vs.h = (vs.h + Math.sign(diff) * Math.min(Math.abs(diff), dt * 11) + 8) % 8;
+        const fr = vs.frames[Math.round(vs.h) % 8] ?? vs.frames[0];
         this.applyCar(vs.body, fr, vs.color ?? 0x2a2a2a, ambient);
         const nf = nightFactor(view.hour);
         vs.head.alpha = nf * 0.5; vs.head.visible = nf > 0.1;

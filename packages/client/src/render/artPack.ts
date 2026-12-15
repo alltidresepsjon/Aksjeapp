@@ -9,7 +9,7 @@ export interface ArtPack {
   building(type: string, look: string, size: number, seed: number): BuildingPic | null;
   /** One still picture, or four poses: stand, walk, walk, aim; eight when a back view follows (walking away). */
   person(keys: string[], seed: number): Texture[] | null;
-  car(model: string, view: 'front' | 'rear'): Texture | null;
+  car(model: string, view: 'front' | 'rear' | 'down' | 'up' | 'side'): Texture | null;
   ui(name: string): string | null;
   icon(name: string): string | null;
   /** A street prop or seafront attraction (lamp, bench, tree, Ferris wheel…), with its night lights if any. */

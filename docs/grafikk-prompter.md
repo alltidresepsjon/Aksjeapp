@@ -177,6 +177,21 @@ Legg til denne setningen i hver bilprompt:
 | `car-armored-rear.png` | The same armoured limousine seen from behind, driving away towards the top-right corner. |
 | `car-taxi-front.png` | A 1928 checker taxi cab driving towards the bottom-right corner, roof light, chequered band along the side. |
 | `car-taxi-rear.png` | The same taxi seen from behind, driving away towards the top-right corner. |
+| `car-sedan-down.png` | The same 1928 touring sedan driving straight towards the bottom of the image, nose pointing straight down at the viewer: we see the front (both headlamps, radiator) and the roof from above, symmetrical, no side visible. |
+| `car-sedan-up.png` | The same 1928 touring sedan driving straight towards the top of the image, away from the viewer: we see the back and the roof from above, symmetrical, no side visible. |
+| `car-sedan-side.png` | The same 1928 touring sedan driving towards the right edge of the image: seen exactly from its left side and a little from above, nose pointing right, both wheels on that side visible. |
+| `car-roadster-down.png` | The same open roadster driving straight towards the bottom of the image, nose pointing straight down at the viewer: we see the front (both headlamps, radiator) and the roof from above, symmetrical, no side visible. |
+| `car-roadster-up.png` | The same open roadster driving straight towards the top of the image, away from the viewer: we see the back and the roof from above, symmetrical, no side visible. |
+| `car-roadster-side.png` | The same open roadster driving towards the right edge of the image: seen exactly from its left side and a little from above, nose pointing right, both wheels on that side visible. |
+| `car-truck-down.png` | The same bakery delivery truck (leave the box side blank) driving straight towards the bottom of the image, nose pointing straight down at the viewer: we see the front (both headlamps, radiator) and the roof from above, symmetrical, no side visible. |
+| `car-truck-up.png` | The same bakery delivery truck (leave the box side blank) driving straight towards the top of the image, away from the viewer: we see the back and the roof from above, symmetrical, no side visible. |
+| `car-truck-side.png` | The same bakery delivery truck (leave the box side blank) driving towards the right edge of the image: seen exactly from its left side and a little from above, nose pointing right, both wheels on that side visible. |
+| `car-armored-down.png` | The same armoured limousine driving straight towards the bottom of the image, nose pointing straight down at the viewer: we see the front (both headlamps, radiator) and the roof from above, symmetrical, no side visible. |
+| `car-armored-up.png` | The same armoured limousine driving straight towards the top of the image, away from the viewer: we see the back and the roof from above, symmetrical, no side visible. |
+| `car-armored-side.png` | The same armoured limousine driving towards the right edge of the image: seen exactly from its left side and a little from above, nose pointing right, both wheels on that side visible. |
+| `car-taxi-down.png` | The same taxi cab driving straight towards the bottom of the image, nose pointing straight down at the viewer: we see the front (both headlamps, radiator) and the roof from above, symmetrical, no side visible. |
+| `car-taxi-up.png` | The same taxi cab driving straight towards the top of the image, away from the viewer: we see the back and the roof from above, symmetrical, no side visible. |
+| `car-taxi-side.png` | The same taxi cab driving towards the right edge of the image: seen exactly from its left side and a little from above, nose pointing right, both wheels on that side visible. |
 
 ## 4b. Portretter til kortraden
 

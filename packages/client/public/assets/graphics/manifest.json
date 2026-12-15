@@ -433,6 +433,11 @@
     }
   },
   "cars": {
+    "armored-down": {
+      "file": "cars/car-armored-down.png",
+      "w": 260,
+      "h": 464
+    },
     "armored-front": {
       "file": "cars/car-armored-front.png",
       "w": 260,
@@ -442,6 +447,21 @@
       "file": "cars/car-armored-rear.png",
       "w": 260,
       "h": 196
+    },
+    "armored-side": {
+      "file": "cars/car-armored-side.png",
+      "w": 260,
+      "h": 118
+    },
+    "armored-up": {
+      "file": "cars/car-armored-up.png",
+      "w": 260,
+      "h": 442
+    },
+    "roadster-down": {
+      "file": "cars/car-roadster-down.png",
+      "w": 260,
+      "h": 434
     },
     "roadster-front": {
       "file": "cars/car-roadster-front.png",
@@ -453,6 +473,21 @@
       "w": 260,
       "h": 178
     },
+    "roadster-side": {
+      "file": "cars/car-roadster-side.png",
+      "w": 260,
+      "h": 110
+    },
+    "roadster-up": {
+      "file": "cars/car-roadster-up.png",
+      "w": 260,
+      "h": 435
+    },
+    "sedan-down": {
+      "file": "cars/car-sedan-down.png",
+      "w": 260,
+      "h": 541
+    },
     "sedan-front": {
       "file": "cars/car-sedan-front.png",
       "w": 260,
@@ -462,6 +497,21 @@
       "file": "cars/car-sedan-rear.png",
       "w": 260,
       "h": 173
+    },
+    "sedan-side": {
+      "file": "cars/car-sedan-side.png",
+      "w": 260,
+      "h": 124
+    },
+    "sedan-up": {
+      "file": "cars/car-sedan-up.png",
+      "w": 260,
+      "h": 395
+    },
+    "taxi-down": {
+      "file": "cars/car-taxi-down.png",
+      "w": 260,
+      "h": 460
     },
     "taxi-front": {
       "file": "cars/car-taxi-front.png",
@@ -473,6 +523,21 @@
       "w": 260,
       "h": 196
     },
+    "taxi-side": {
+      "file": "cars/car-taxi-side.png",
+      "w": 260,
+      "h": 148
+    },
+    "taxi-up": {
+      "file": "cars/car-taxi-up.png",
+      "w": 260,
+      "h": 423
+    },
+    "truck-down": {
+      "file": "cars/car-truck-down.png",
+      "w": 260,
+      "h": 620
+    },
     "truck-front": {
       "file": "cars/car-truck-front.png",
       "w": 260,
@@ -482,6 +547,16 @@
       "file": "cars/car-truck-rear.png",
       "w": 260,
       "h": 199
+    },
+    "truck-side": {
+      "file": "cars/car-truck-side.png",
+      "w": 260,
+      "h": 142
+    },
+    "truck-up": {
+      "file": "cars/car-truck-up.png",
+      "w": 260,
+      "h": 434
     }
   },
   "ui": {

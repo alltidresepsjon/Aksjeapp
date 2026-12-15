@@ -44,6 +44,7 @@ if (args.includes('--list') || !args.length) {
 
 /** Which template fits: low (1–2 storeys), middle (3–4) or high (5+). Cars and people have their own. */
 function template(name, prompt) {
+  if (/^car-.+-(down|up|side)$/.test(name)) return null;
   if (name.startsWith('car-')) return 'mal-bil.png';
   if (name.startsWith('person-')) return 'mal-figur.png';
   if (!name.startsWith('building-')) return null;
@@ -65,7 +66,8 @@ for (const name of args) {
   // sheets of four poses and cars are wide pictures
   const size = /^(person|car)-/.test(name) || /^ui-(title|safehouse|win|lose|lobby|briefing|button)/.test(name) || name === 'prop-pavilion' || name === 'prop-motorboat' ? '1536x1024' : /^prop-(lamp|clock|tree|ferris|statue)/.test(name) ? '1024x1536' : '1024x1024';
   // the rear view of a car is drawn from its front view so both show the same car
-  const front = name.endsWith('-rear') ? join(out, name.replace(/-rear$/, '-front') + '.png') : null;
+  // (as are the straight-on and side views used while a car turns)
+  const front = /^car-.+-(rear|down|up|side)$/.test(name) ? join(out, name.replace(/-(rear|down|up|side)$/, '-front') + '.png') : null;
   const hasFront = front && (await readFile(front).then(() => true, () => false));
   const plainBg = (/^(building|person|car|icon|prop)-/.test(name) || name === 'ui-logo') && !/image-1/.test(model)
     ? '\n\nBACKGROUND: solid flat pure white (#FFFFFF) everywhere around the object. Do NOT draw a grey-and-white checkerboard or any transparency pattern.'
@@ -82,7 +84,7 @@ for (const name of args) {
   // gpt-image-1 can make a transparent background; newer models draw on plain white, which `npm run art` removes
   const transparent = /image-1/.test(model) && /^(building|person|car|icon)-/.test(name);
   let res;
-  if (tpl) {
+  if (tpl || hasFront) {
     const form = new FormData();
     form.append('model', model);
     form.append('prompt', prompt);
@@ -90,7 +92,7 @@ for (const name of args) {
     form.append('size', size);
     form.append('quality', quality);
     if (transparent) form.append('background', 'transparent');
-    form.append('image[]', new Blob([await readFile(join(root, 'docs/maler', tpl))], { type: 'image/png' }), tpl);
+    if (tpl) form.append('image[]', new Blob([await readFile(join(root, 'docs/maler', tpl))], { type: 'image/png' }), tpl);
     // --redo: draw the same character (or object) again from the picture made last time
     const prev = join(out, name + '.png');
     if (redo && !hasFront && (await readFile(prev).then(() => true, () => false))) {
@@ -104,7 +106,10 @@ for (const name of args) {
     }
     if (hasFront) {
       form.append('image[]', new Blob([await readFile(front)], { type: 'image/png' }), 'front.png');
-      form.set('prompt', prompt + '\n\nThe second attached image is the front view of this exact car: draw the SAME car (same model, proportions and details) seen from behind.');
+      form.set('prompt', tpl
+        ? prompt + '\n\nThe second attached image is the front view of this exact car: draw the SAME car (same model, proportions and details) seen from behind.'
+        : prompt.replace(/Use the attached template[^*]*?no perspective\./, 'Same scale and the same light grey paint as the attached picture; parallel projection, no perspective.')
+          + '\n\nThe attached image is this exact car seen from the front-left: draw the SAME car (same model, proportions, details and size) from the new direction described above. One car only, centred.');
     }
     for (let tries = 0; ; tries++) {
       res = await fetch('https://api.openai.com/v1/images/edits', { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form });
