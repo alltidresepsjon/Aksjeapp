@@ -49,7 +49,10 @@ function removeBackground(data, w, h) {
   const corners = [px(0, 0), px(w - 1, 0), px(0, h - 1), px(w - 1, h - 1)];
   if (corners.every((i) => data[i + 3] < 16)) return false; // already transparent
   const bg = [0, 1, 2].map((c) => corners.reduce((a, i) => a + data[i + c], 0) / 4);
-  const dist = (i) => Math.hypot(data[i] - bg[0], data[i + 1] - bg[1], data[i + 2] - bg[2]);
+  // image models sometimes paint a grey-and-white "transparency" checkerboard: any light, colourless
+  // pixel reached from the border counts as background as well
+  const checker = (i) => Math.min(data[i], data[i + 1], data[i + 2]) > 200 && Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]) < 12;
+  const dist = (i) => (checker(i) ? 0 : Math.hypot(data[i] - bg[0], data[i + 1] - bg[1], data[i + 2] - bg[2]));
   const seen = new Uint8Array(w * h);
   const stack = [];
   for (let x = 0; x < w; x++) { stack.push(x, 0, x, h - 1); }

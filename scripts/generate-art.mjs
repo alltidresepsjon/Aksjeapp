@@ -55,7 +55,10 @@ for (const name of args) {
   // the rear view of a car is drawn from its front view so both show the same car
   const front = name.endsWith('-rear') ? join(out, name.replace(/-rear$/, '-front') + '.png') : null;
   const hasFront = front && (await readFile(front).then(() => true, () => false));
-  const prompt = `${style}\n\nNow draw: ${p}${extra}`;
+  const plainBg = /^(building|person|car|icon)-/.test(name) && !/image-1/.test(model)
+    ? '\n\nBACKGROUND: solid flat pure white (#FFFFFF) everywhere around the object. Do NOT draw a grey-and-white checkerboard or any transparency pattern.'
+    : '';
+  const prompt = `${style}\n\nNow draw: ${p}${extra}${plainBg}`;
   // gpt-image-1 can make a transparent background; newer models draw on plain white, which `npm run art` removes
   const transparent = /image-1/.test(model) && /^(building|person|car|icon)-/.test(name);
   let res;
