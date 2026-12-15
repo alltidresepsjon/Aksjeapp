@@ -207,115 +207,229 @@
       "file": "people/person-civilian-1.png",
       "w": 58,
       "h": 112,
-      "frames": 4
+      "frames": 4,
+      "back": {
+        "file": "people/person-civilian-1-back.png",
+        "w": 52,
+        "h": 112,
+        "frames": 4
+      }
     },
     "civilian-2": {
       "file": "people/person-civilian-2.png",
       "w": 65,
       "h": 112,
-      "frames": 4
+      "frames": 4,
+      "back": {
+        "file": "people/person-civilian-2-back.png",
+        "w": 60,
+        "h": 112,
+        "frames": 4
+      }
     },
     "civilian-3": {
       "file": "people/person-civilian-3.png",
       "w": 62,
       "h": 112,
-      "frames": 4
+      "frames": 4,
+      "back": {
+        "file": "people/person-civilian-3-back.png",
+        "w": 47,
+        "h": 112,
+        "frames": 4
+      }
     },
     "civilian-4": {
       "file": "people/person-civilian-4.png",
       "w": 56,
       "h": 112,
-      "frames": 4
+      "frames": 4,
+      "back": {
+        "file": "people/person-civilian-4-back.png",
+        "w": 49,
+        "h": 112,
+        "frames": 4
+      }
     },
     "civilian-5": {
       "file": "people/person-civilian-5.png",
       "w": 85,
       "h": 112,
-      "frames": 4
+      "frames": 4,
+      "back": {
+        "file": "people/person-civilian-5-back.png",
+        "w": 52,
+        "h": 112,
+        "frames": 4
+      }
     },
     "civilian-6": {
       "file": "people/person-civilian-6.png",
       "w": 65,
       "h": 112,
-      "frames": 4
+      "frames": 4,
+      "back": {
+        "file": "people/person-civilian-6-back.png",
+        "w": 48,
+        "h": 112,
+        "frames": 4
+      }
     },
     "corrado-1": {
       "file": "people/person-corrado-1.png",
       "w": 67,
       "h": 112,
-      "frames": 4
+      "frames": 4,
+      "back": {
+        "file": "people/person-corrado-1-back.png",
+        "w": 53,
+        "h": 112,
+        "frames": 4
+      }
     },
     "corrado-2": {
       "file": "people/person-corrado-2.png",
       "w": 64,
       "h": 112,
-      "frames": 4
+      "frames": 4,
+      "back": {
+        "file": "people/person-corrado-2-back.png",
+        "w": 54,
+        "h": 112,
+        "frames": 4
+      }
     },
     "corrado-3": {
       "file": "people/person-corrado-3.png",
       "w": 58,
       "h": 112,
-      "frames": 4
+      "frames": 4,
+      "back": {
+        "file": "people/person-corrado-3-back.png",
+        "w": 47,
+        "h": 112,
+        "frames": 4
+      }
     },
     "doyle-1": {
       "file": "people/person-doyle-1.png",
       "w": 61,
       "h": 112,
-      "frames": 4
+      "frames": 4,
+      "back": {
+        "file": "people/person-doyle-1-back.png",
+        "w": 50,
+        "h": 112,
+        "frames": 4
+      }
     },
     "doyle-2": {
       "file": "people/person-doyle-2.png",
       "w": 66,
       "h": 112,
-      "frames": 4
+      "frames": 4,
+      "back": {
+        "file": "people/person-doyle-2-back.png",
+        "w": 58,
+        "h": 112,
+        "frames": 4
+      }
     },
     "kessler-1": {
       "file": "people/person-kessler-1.png",
       "w": 74,
       "h": 112,
-      "frames": 4
+      "frames": 4,
+      "back": {
+        "file": "people/person-kessler-1-back.png",
+        "w": 63,
+        "h": 112,
+        "frames": 4
+      }
     },
     "kessler-2": {
       "file": "people/person-kessler-2.png",
       "w": 61,
       "h": 112,
-      "frames": 4
+      "frames": 4,
+      "back": {
+        "file": "people/person-kessler-2-back.png",
+        "w": 46,
+        "h": 112,
+        "frames": 4
+      }
     },
     "mick": {
       "file": "people/person-mick.png",
       "w": 66,
       "h": 112,
-      "frames": 4
+      "frames": 4,
+      "back": {
+        "file": "people/person-mick-back.png",
+        "w": 53,
+        "h": 112,
+        "frames": 4
+      }
     },
     "moretti-1": {
       "file": "people/person-moretti-1.png",
       "w": 71,
       "h": 112,
-      "frames": 4
+      "frames": 4,
+      "back": {
+        "file": "people/person-moretti-1-back.png",
+        "w": 51,
+        "h": 112,
+        "frames": 4
+      }
     },
     "nico": {
       "file": "people/person-nico.png",
       "w": 61,
       "h": 112,
-      "frames": 4
+      "frames": 4,
+      "back": {
+        "file": "people/person-nico-back.png",
+        "w": 49,
+        "h": 112,
+        "frames": 4
+      }
     },
     "police-1": {
       "file": "people/person-police-1.png",
       "w": 66,
       "h": 112,
-      "frames": 4
+      "frames": 4,
+      "back": {
+        "file": "people/person-police-1-back.png",
+        "w": 50,
+        "h": 112,
+        "frames": 4
+      }
     },
     "seamus": {
       "file": "people/person-seamus.png",
       "w": 71,
       "h": 112,
-      "frames": 4
+      "frames": 4,
+      "back": {
+        "file": "people/person-seamus-back.png",
+        "w": 59,
+        "h": 112,
+        "frames": 4
+      }
     },
     "victor": {
       "file": "people/person-victor.png",
       "w": 61,
       "h": 112,
-      "frames": 4
+      "frames": 4,
+      "back": {
+        "file": "people/person-victor-back.png",
+        "w": 51,
+        "h": 112,
+        "frames": 4
+      }
     }
   },
   "cars": {
@@ -371,5 +485,7 @@
     }
   },
   "ui": {},
-  "icons": {}
+  "icons": {},
+  "props": {},
+  "textures": {}
 }
