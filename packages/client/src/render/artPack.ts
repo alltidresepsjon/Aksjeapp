@@ -2,19 +2,24 @@
 
 import { Assets, Rectangle, Texture } from 'pixi.js';
 
-interface Entry { file: string; w: number; h: number; frames?: number; ax?: number; fw?: number; lit?: string }
-interface Manifest { version: number; buildings: Record<string, Entry>; people: Record<string, Entry>; cars: Record<string, Entry>; ui: Record<string, Entry>; icons?: Record<string, Entry> }
+interface Entry { file: string; w: number; h: number; frames?: number; ax?: number; fw?: number; lit?: string; back?: Entry }
+interface Manifest { version: number; buildings: Record<string, Entry>; people: Record<string, Entry>; cars: Record<string, Entry>; ui: Record<string, Entry>; icons?: Record<string, Entry>; props?: Record<string, Entry>; textures?: Record<string, Entry> }
 
 export interface ArtPack {
   building(type: string, look: string, size: number, seed: number): BuildingPic | null;
-  /** One still picture, or four poses: stand, walk, walk, aim. */
+  /** One still picture, or four poses: stand, walk, walk, aim; eight when a back view follows (walking away). */
   person(keys: string[], seed: number): Texture[] | null;
   car(model: string, view: 'front' | 'rear'): Texture | null;
   ui(name: string): string | null;
   icon(name: string): string | null;
+  /** A street prop or seafront attraction (lamp, bench, tree, Ferris wheel…), with its night lights if any. */
+  prop(name: string, seed?: number): PropPic | null;
+  /** A seamless top-down ground texture (asphalt, grass, sand…), set to repeat. */
+  texture(name: string): Texture | null;
   empty: boolean;
 }
 
+export interface PropPic { tex: Texture; lit: Texture | null }
 export interface BuildingPic { tex: Texture; lit: Texture | null; ax: number; fw: number }
 
 const BASE = `${import.meta.env.BASE_URL}assets/graphics/`;
@@ -33,7 +38,7 @@ async function load(): Promise<ArtPack> {
   } catch { m = null; }
   const tex = new Map<string, Texture>();
   if (m) {
-    const all = [...Object.values(m.buildings), ...Object.values(m.people), ...Object.values(m.cars)];
+    const all = [...Object.values(m.buildings), ...Object.values(m.people), ...Object.values(m.people).flatMap((e) => (e.back ? [e.back] : [])), ...Object.values(m.cars), ...Object.values(m.props ?? {}), ...Object.values(m.textures ?? {})];
     const files = all.flatMap((e) => (e.lit ? [e.file, e.lit] : [e.file]));
     await Promise.all(files.map(async (f) => {
       try { tex.set(f, await Assets.load<Texture>(BASE + f)); } catch { /* skip broken file */ }
@@ -70,9 +75,31 @@ async function load(): Promise<ArtPack> {
       if (!e || !t) return null;
       return { tex: t, lit: e.lit ? tex.get(e.lit) ?? null : null, ax: e.ax ?? 0.5, fw: e.fw ?? e.w };
     },
-    person: (keys, seed) => { for (const k of keys) { const e = pickEntry(m?.people, k, seed); const f = e ? framesOf(e) : null; if (f) return f; } return null; },
+    person: (keys, seed) => {
+      for (const k of keys) {
+        const e = pickEntry(m?.people, k, seed);
+        const f = e ? framesOf(e) : null;
+        if (!f) continue;
+        const b = e?.back ? framesOf(e.back) : null;
+        return f.length >= 4 && b && b.length >= 4 ? [...f.slice(0, 4), ...b.slice(0, 4)] : f;
+      }
+      return null;
+    },
     car: (model, view) => pick(m?.cars, `${model}-${view}`, 0),
     ui: (name) => (m?.ui[name] ? BASE + m.ui[name].file : null),
+    prop: (name, seed = 0) => {
+      const e = pickEntry(m?.props, name, seed);
+      const t = e ? tex.get(e.file) : null;
+      return e && t ? { tex: t, lit: e.lit ? tex.get(e.lit) ?? null : null } : null;
+    },
+    texture: (name) => {
+      const e = m?.textures?.[name];
+      const t = e ? tex.get(e.file) : null;
+      if (!t) return null;
+      t.source.style.addressMode = 'repeat';
+      t.source.style.update?.();
+      return t;
+    },
     icon: (name) => (m?.icons?.[name] ? BASE + m.icons[name].file : null),
   };
 }

@@ -2,7 +2,8 @@
 
 import { Graphics } from 'pixi.js';
 import { PERIOD, ROAD, BLOCK, TILE_LOT, TILE_PARK, TILE_PLAZA, TILE_ROAD, TILE_WATER, type MapData } from '@bg/shared';
-import { artRng, shade, toScreen } from './iso';
+import { artRng, groundFill, shade, toScreen } from './iso';
+import type { ArtPack } from './artPack';
 
 function diamond(g: Graphics, x0: number, y0: number, x1: number, y1: number) {
   const a = toScreen(x0, y0), b = toScreen(x1, y0), c = toScreen(x1, y1), d = toScreen(x0, y1);
@@ -15,19 +16,21 @@ export function isParkBlock(map: MapData, bx: number, by: number): boolean {
   return [[1, 1], [4, 1], [1, 4], [4, 4], [3, 3]].every(([dx, dy]) => map.tiles[(y0 + dy) * map.w + x0 + dx] === TILE_PARK);
 }
 
-export function drawGround(map: MapData): Graphics {
+export function drawGround(map: MapData, pack: ArtPack | null = null): Graphics {
   const g = new Graphics();
+  const T = (n: string) => pack?.texture(n) ?? null;
+  const asphalt = T('asphalt'), water = T('water'), sidewalk = T('sidewalk'), grass = T('grass'), cobbles = T('cobbles');
   const rnd = artRng(map.w * 7919 + map.h);
   const { w, h, tiles } = map;
   // base: asphalt everywhere
   diamond(g, 0, 0, w, h);
-  g.fill({ color: 0x24262a });
+  g.fill(groundFill(asphalt, 3, 0x24262a, 0xb8b8b8));
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const t = tiles[y * w + x];
     if (t === TILE_ROAD) {
-      if (rnd() < 0.35) { diamond(g, x, y, x + 1, y + 1); g.fill({ color: shade(0x2b2d31, 0.92 + rnd() * 0.16) }); }
+      if (!asphalt && rnd() < 0.35) { diamond(g, x, y, x + 1, y + 1); g.fill({ color: shade(0x2b2d31, 0.92 + rnd() * 0.16) }); }
     } else if (t === TILE_WATER) {
-      diamond(g, x, y, x + 1, y + 1); g.fill({ color: shade(0x1d3a4a, 0.95 + rnd() * 0.1) });
+      diamond(g, x, y, x + 1, y + 1); g.fill(groundFill(water, 4, shade(0x1d3a4a, 0.95 + rnd() * 0.1)));
     }
   }
   // blocks: sidewalk ring, then lots / parks / plazas
@@ -37,7 +40,7 @@ export function drawGround(map: MapData): Graphics {
     if (allWater) continue;
     const m = 0.38;
     diamond(g, x0 - m, y0 - m, x0 + BLOCK + m, y0 + BLOCK + m);
-    g.fill({ color: 0x6b6962 });
+    g.fill(groundFill(sidewalk, 2, 0x6b6962, 0xd0ccc4));
     diamond(g, x0 - m, y0 - m, x0 + BLOCK + m, y0 + BLOCK + m);
     g.stroke({ width: 1.5, color: 0x3a3936, alpha: 0.9 });
     // sidewalk slabs
@@ -47,17 +50,17 @@ export function drawGround(map: MapData): Graphics {
         g.moveTo(a.x, a.y).lineTo(b.x, b.y);
       }
     }
-    g.stroke({ width: 1, color: 0x55534d, alpha: 0.8 });
+    g.stroke({ width: 1, color: 0x55534d, alpha: sidewalk ? 0 : 0.8 });
     for (let y = y0; y < y0 + BLOCK; y++) for (let x = x0; x < x0 + BLOCK; x++) {
       const t = tiles[y * w + x];
       if (t === TILE_LOT) { diamond(g, x, y, x + 1, y + 1); g.fill({ color: 0x3a3833 }); }
       else if (t === TILE_PARK) {
-        diamond(g, x, y, x + 1, y + 1); g.fill({ color: shade(0x3d5a32, 0.9 + rnd() * 0.2) });
-        if (rnd() < 0.3) { const p = toScreen(x + rnd(), y + rnd()); g.ellipse(p.x, p.y, 6 + rnd() * 6, 3 + rnd() * 2).fill({ color: 0x4a6a3a, alpha: 0.7 }); }
+        diamond(g, x, y, x + 1, y + 1); g.fill(groundFill(grass, 3, shade(0x3d5a32, 0.9 + rnd() * 0.2), 0xc8c8c8));
+        if (!grass && rnd() < 0.3) { const p = toScreen(x + rnd(), y + rnd()); g.ellipse(p.x, p.y, 6 + rnd() * 6, 3 + rnd() * 2).fill({ color: 0x4a6a3a, alpha: 0.7 }); }
       } else if (t === TILE_PLAZA) {
-        diamond(g, x, y, x + 1, y + 1); g.fill({ color: (x + y) % 2 ? 0x8a8270 : 0x7e7766 });
+        diamond(g, x, y, x + 1, y + 1); g.fill(groundFill(cobbles, 2, (x + y) % 2 ? 0x8a8270 : 0x7e7766, 0xc8c8c8));
       } else if (t === TILE_WATER) {
-        diamond(g, x, y, x + 1, y + 1); g.fill({ color: 0x1d3a4a });
+        diamond(g, x, y, x + 1, y + 1); g.fill(groundFill(water, 4, 0x1d3a4a));
       }
     }
     // park paths and fountain on plazas
@@ -68,7 +71,7 @@ export function drawGround(map: MapData): Graphics {
       for (const [a0, a1, b0, b1] of [[x0, cx - 0.28, cy - 0.28, cy + 0.28], [cx + 0.28, x0 + BLOCK, cy - 0.28, cy + 0.28]] as const) { diamond(g, a0, b0, a1, b1); g.fill({ color: 0xa8956a }); }
       for (const [a0, a1, b0, b1] of [[cx - 0.28, cx + 0.28, y0, cy - 0.28], [cx - 0.28, cx + 0.28, cy + 0.28, y0 + BLOCK]] as const) { diamond(g, a0, b0, a1, b1); g.fill({ color: 0xa8956a }); }
       g.poly(circle(2.25)).fill({ color: 0xa8956a });
-      g.poly(circle(1.7)).fill({ color: 0x46683a });
+      g.poly(circle(1.7)).fill(groundFill(grass, 3, 0x46683a, 0xb8c0b0));
       g.poly(circle(0.95)).fill({ color: 0xb8a57a });
       for (const [dx, dy] of [[1.25, 1.25], [-1.25, 1.25], [1.25, -1.25], [-1.25, -1.25]]) {
         const q = toScreen(cx + dx * 0.95, cy + dy * 0.95);

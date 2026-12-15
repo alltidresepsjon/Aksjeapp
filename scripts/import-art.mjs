@@ -33,6 +33,8 @@ function target(name) {
   if (name.startsWith('car-')) return { cat: 'cars', width: 260 };
   if (name.startsWith('portrait-')) return { cat: 'ui', width: 256, keepBg: true };
   if (name.startsWith('icon-')) return { cat: 'icons', width: 128 };
+  if (name.startsWith('prop-')) return { cat: 'props', width: /ferris|pavilion|carousel|bandstand|motorboat/.test(name) ? 512 : 256 };
+  if (name.startsWith('texture-')) return { cat: 'textures', width: 512, keepBg: true, seamless: true };
   if (/^ui-(title|safehouse|win|lose|lobby)$/.test(name)) return { cat: 'ui', width: 1600, keepBg: true };
   if (name.startsWith('ui-briefing-')) return { cat: 'ui', width: 1200, keepBg: true };
   if (name === 'ui-logo') return { cat: 'ui', width: 1200 };
@@ -170,6 +172,23 @@ function clearWhitePockets(data, w, h, minSize = 40) {
   }
 }
 
+/**
+ * Hides the seams of a tiling texture: blends the picture with a copy shifted by half its size,
+ * using the shifted copy near the edges (where the original's seams are) and the original in the middle.
+ */
+function makeSeamless(data, w, h) {
+  const src = Buffer.from(data);
+  const hw = w / 2, hh = h / 2;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    // weight of the original: 1 in the middle, 0 at the edges
+    const wx = 1 - Math.abs(x - hw) / hw, wy = 1 - Math.abs(y - hh) / hh;
+    const a = Math.min(1, Math.min(wx, wy) * 2.2);
+    const sx = (x + Math.floor(hw)) % w, sy = (y + Math.floor(hh)) % h;
+    const i = (y * w + x) * 4, j = (sy * w + sx) * 4;
+    for (let c = 0; c < 4; c++) data[i + c] = Math.round(src[i + c] * a + src[j + c] * (1 - a));
+  }
+}
+
 /** Keeps the figure in one pose cell and clears stray bits of the neighbouring poses (a hand, a gun barrel). */
 function keepFigure(data, w, h) {
   const label = new Int32Array(w * h).fill(-1);
@@ -241,8 +260,8 @@ async function main() {
   let files;
   try { files = (await readdir(inbox)).filter((f) => /\.(png|webp|jpe?g)$/i.test(f)); }
   catch { console.log(`No ${inbox} folder. Put your images there first.`); return; }
-  const manifest = { version: 1, buildings: {}, people: {}, cars: {}, ui: {}, icons: {} };
-  for (const cat of ['buildings', 'people', 'cars', 'ui', 'icons']) await mkdir(join(out, cat), { recursive: true });
+  const manifest = { version: 1, buildings: {}, people: {}, cars: {}, ui: {}, icons: {}, props: {}, textures: {} };
+  for (const cat of ['buildings', 'people', 'cars', 'ui', 'icons', 'props', 'textures']) await mkdir(join(out, cat), { recursive: true });
   let ok = 0;
   for (const f of files.sort()) {
     const name = basename(f, extname(f)).toLowerCase().replace(/[^a-z0-9-]/g, '-');
@@ -263,6 +282,7 @@ async function main() {
       continue;
     }
     let note = '';
+    if (t.seamless) { makeSeamless(data, info.width, info.height); note = ', made seamless'; }
     if (t.cat === 'buildings') {
       // squash true-isometric pictures to the game's 2:1 angle so the ground edges line up with the streets
       const sl = groundSlope(data, info.width, info.height);
@@ -295,7 +315,7 @@ async function main() {
     const file = `${name}.png`;
     const buf = await pipe.png({ compressionLevel: 9 }).toBuffer({ resolveWithObject: true });
     await writeFile(join(out, t.cat, file), buf.data);
-    if (t.cat === 'buildings') {
+    if (t.cat === 'buildings' || t.cat === 'props') {
       // lit windows glow at night: keep only the warm, bright pixels as an additive layer
       const raw = await sharp(buf.data).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
       const d = raw.data;
@@ -317,12 +337,19 @@ async function main() {
     ok++;
     console.log(`  ✓ ${f} → ${t.cat}/${file} (${buf.info.width}×${buf.info.height}${removed ? ', background removed' : ''}${note})`);
   }
+  // person-<x>-back sheets belong to the front sheet <x>: the game shows them when the person walks away
+  for (const k of Object.keys(manifest.people).filter((x) => x.endsWith('-back'))) {
+    const front = manifest.people[k.replace(/-back$/, '')];
+    if (front) front.back = manifest.people[k];
+    else console.warn(`  ! person-${k}: no front sheet person-${k.replace(/-back$/, '')}, skipped`);
+    delete manifest.people[k];
+  }
   await writeFile(join(out, 'manifest.json'), JSON.stringify(manifest, null, 2));
   console.log(`${ok} image(s) imported. Restart or rebuild the game to see them.`);
 }
 
 if (process.argv.includes('--clear')) {
-  for (const cat of ['buildings', 'people', 'cars', 'ui', 'icons']) await rm(join(out, cat), { recursive: true, force: true });
+  for (const cat of ['buildings', 'people', 'cars', 'ui', 'icons', 'props', 'textures']) await rm(join(out, cat), { recursive: true, force: true });
   await rm(join(out, 'manifest.json'), { force: true });
   console.log('Removed all imported art; the game falls back to its own drawings.');
 } else await main();

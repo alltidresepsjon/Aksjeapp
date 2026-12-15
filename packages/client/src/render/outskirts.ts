@@ -3,10 +3,27 @@
 
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { PERIOD, ROAD, BLOCK, edgeSites, type MapData } from '@bg/shared';
-import { artRng, canvas, css, shade, toScreen } from './iso';
+import { artRng, canvas, css, groundFill, shade, toScreen } from './iso';
+import type { ArtPack } from './artPack';
 import { SPRITE_RES } from './tex/sprites';
 
 const SEA = 34;
+
+/**
+ * An imported prop picture as a sprite standing on its base, scaled to a height (or width) in world pixels,
+ * with its night-light layer when it has one. Null when the art pack has no such prop.
+ */
+export function packProp(pack: ArtPack | null, name: string, size: { h?: number; w?: number }, seed = 0): { sprite: Sprite; lit: Sprite | null } | null {
+  const pic = pack?.prop(name, seed);
+  if (!pic) return null;
+  const k = size.h ? size.h / pic.tex.height : (size.w ?? 64) / pic.tex.width;
+  const sprite = new Sprite(pic.tex);
+  sprite.anchor.set(0.5, 0.98);
+  sprite.scale.set(k);
+  let lit: Sprite | null = null;
+  if (pic.lit) { lit = new Sprite(pic.lit); lit.anchor.set(0.5, 0.98); lit.scale.set(k); lit.blendMode = 'add'; }
+  return { sprite, lit };
+}
 
 function quad(g: Graphics, a: [number, number], b: [number, number], c: [number, number], d: [number, number]) {
   const p = [a, b, c, d].map(([x, y]) => toScreen(x, y)).flatMap((q) => [q.x, q.y]);
@@ -23,7 +40,9 @@ export interface Outskirts {
   boat: { sprite: Sprite; lit: Sprite; depth: number } | null;
 }
 
-export function buildOutskirts(map: MapData): Outskirts {
+export function buildOutskirts(map: MapData, pack: ArtPack | null = null): Outskirts {
+  const T = (n: string) => pack?.texture(n) ?? null;
+  const seaTex = T('water'), sandTex = T('sand'), plankTex = T('planks'), asphaltTex = T('asphalt');
   const back = new Container();
   const g = new Graphics();
   const night = new Graphics();
@@ -32,8 +51,8 @@ export function buildOutskirts(map: MapData): Outskirts {
   back.addChild(g);
 
   // ---- ocean, beach and boardwalk (south and east) ----
-  quad(g, [w, -SEA], [w + SEA, -SEA], [w + SEA, h + SEA], [w, h + SEA]); g.fill({ color: 0x1a3442 });
-  quad(g, [-SEA, h], [w + SEA, h], [w + SEA, h + SEA], [-SEA, h + SEA]); g.fill({ color: 0x1a3442 });
+  quad(g, [w, -SEA], [w + SEA, -SEA], [w + SEA, h + SEA], [w, h + SEA]); g.fill(groundFill(seaTex, 4, 0x1a3442, 0xb0b8c0));
+  quad(g, [-SEA, h], [w + SEA, h], [w + SEA, h + SEA], [-SEA, h + SEA]); g.fill(groundFill(seaTex, 4, 0x1a3442, 0xb0b8c0));
   // gentle swell lines
   for (let i = 0; i < 260; i++) {
     const side = rnd() < 0.5;
@@ -44,9 +63,9 @@ export function buildOutskirts(map: MapData): Outskirts {
   }
   g.stroke({ width: 1.3, color: 0x5d8ea6, alpha: 0.35 });
   // beach
-  quad(g, [-SEA, h + 2.3], [w + 5, h + 2.3], [w + 5, h + 5.2], [-SEA, h + 5.2]); g.fill({ color: 0xc8b58a });
-  quad(g, [w + 2.3, -SEA], [w + 5.2, -SEA], [w + 5.2, h + 5.2], [w + 2.3, h + 5.2]); g.fill({ color: 0xc8b58a });
-  for (let i = 0; i < 160; i++) {
+  quad(g, [-SEA, h + 2.3], [w + 5, h + 2.3], [w + 5, h + 5.2], [-SEA, h + 5.2]); g.fill(groundFill(sandTex, 3, 0xc8b58a, 0xe0d8c8));
+  quad(g, [w + 2.3, -SEA], [w + 5.2, -SEA], [w + 5.2, h + 5.2], [w + 2.3, h + 5.2]); g.fill(groundFill(sandTex, 3, 0xc8b58a, 0xe0d8c8));
+  for (let i = 0; i < (sandTex ? 0 : 160); i++) {
     const side = rnd() < 0.5;
     const x = side ? w + 2.4 + rnd() * 2.7 : -SEA + rnd() * (w + SEA);
     const y = side ? -SEA + rnd() * (h + SEA) : h + 2.4 + rnd() * 2.7;
@@ -59,11 +78,11 @@ export function buildOutskirts(map: MapData): Outskirts {
   // sea wall and boardwalk planks
   quad(g, [-SEA, h], [w + 0.4, h], [w + 0.4, h + 0.35], [-SEA, h + 0.35]); g.fill({ color: 0x6b6962 });
   quad(g, [w, -SEA], [w + 0.35, -SEA], [w + 0.35, h + 0.4], [w, h + 0.4]); g.fill({ color: 0x6b6962 });
-  quad(g, [-SEA, h + 0.35], [w + 2.3, h + 0.35], [w + 2.3, h + 2.3], [-SEA, h + 2.3]); g.fill({ color: 0x8a6a46 });
-  quad(g, [w + 0.35, -SEA], [w + 2.3, -SEA], [w + 2.3, h + 2.3], [w + 0.35, h + 2.3]); g.fill({ color: 0x8a6a46 });
+  quad(g, [-SEA, h + 0.35], [w + 2.3, h + 0.35], [w + 2.3, h + 2.3], [-SEA, h + 2.3]); g.fill(groundFill(plankTex, 2.6, 0x8a6a46, 0xd0c8c0, true));
+  quad(g, [w + 0.35, -SEA], [w + 2.3, -SEA], [w + 2.3, h + 2.3], [w + 0.35, h + 2.3]); g.fill(groundFill(plankTex, 2.6, 0x8a6a46, 0xd0c8c0));
   for (let x = -SEA; x < w + 2.3; x += 0.33) { const a = toScreen(x, h + 0.35), b = toScreen(x, h + 2.3); g.moveTo(a.x, a.y).lineTo(b.x, b.y); }
   for (let y = -SEA; y < h + 0.35; y += 0.33) { const a = toScreen(w + 0.35, y), b = toScreen(w + 2.3, y); g.moveTo(a.x, a.y).lineTo(b.x, b.y); }
-  g.stroke({ width: 1, color: 0x5a4430, alpha: 0.55 });
+  g.stroke({ width: 1, color: 0x5a4430, alpha: plankTex ? 0 : 0.55 });
   // railing on the beach side
   for (let x = -SEA; x < w + 2.3; x += 0.5) { const p = toScreen(x, h + 2.25); g.moveTo(p.x, p.y).lineTo(p.x, p.y - 7); }
   for (let y = -SEA; y < h + 2.3; y += 0.5) { const p = toScreen(w + 2.25, y); g.moveTo(p.x, p.y).lineTo(p.x, p.y - 7); }
@@ -77,34 +96,48 @@ export function buildOutskirts(map: MapData): Outskirts {
   if (sites.landing) {
     // a plain wooden jetty and, some nights, a rum-runner's motorboat
     const lx = sites.landing.x + 0.75, ly0 = h + 2.3, ly1 = h + 9;
-    quad(g, [lx, ly0], [lx + 1.5, ly0], [lx + 1.5, ly1], [lx, ly1]); g.fill({ color: 0x6e5236 });
+    quad(g, [lx, ly0], [lx + 1.5, ly0], [lx + 1.5, ly1], [lx, ly1]); g.fill(groundFill(plankTex, 2.6, 0x6e5236, 0xb8a898));
     for (let y = ly0; y < ly1; y += 0.33) { const a = toScreen(lx, y), b = toScreen(lx + 1.5, y); g.moveTo(a.x, a.y).lineTo(b.x, b.y); }
     g.stroke({ width: 1, color: 0x3a2a1a, alpha: 0.5 });
     for (let y = ly0 + 0.6; y < ly1; y += 1.4) for (const x of [lx, lx + 1.5]) { const p = toScreen(x, y); g.moveTo(p.x, p.y).lineTo(p.x, p.y + 9); }
     g.stroke({ width: 2, color: 0x2e2216, alpha: 0.9 });
-    const art = motorboat();
     const bp = toScreen(lx + 2.6, ly1 - 1.5);
-    const bs = new Sprite(Texture.from(art.day)); bs.anchor.set(0.5, 0.75); bs.scale.set(1 / SPRITE_RES); bs.position.set(bp.x, bp.y);
-    const bl = new Sprite(Texture.from(art.lit)); bl.anchor.set(0.5, 0.75); bl.scale.set(1 / SPRITE_RES); bl.position.set(bp.x, bp.y); bl.blendMode = 'add';
-    boat = { sprite: bs, lit: bl, depth: lx + ly1 + 40 };
+    const pb = packProp(pack, 'motorboat', { w: 130 });
+    if (pb) {
+      pb.sprite.anchor.set(0.5, 0.75); pb.sprite.position.set(bp.x, bp.y);
+      const bl = pb.lit ?? new Sprite(Texture.EMPTY); bl.anchor.set(0.5, 0.75); bl.position.set(bp.x, bp.y);
+      boat = { sprite: pb.sprite, lit: bl, depth: lx + ly1 + 40 };
+    } else {
+      const art = motorboat();
+      const bs = new Sprite(Texture.from(art.day)); bs.anchor.set(0.5, 0.75); bs.scale.set(1 / SPRITE_RES); bs.position.set(bp.x, bp.y);
+      const bl = new Sprite(Texture.from(art.lit)); bl.anchor.set(0.5, 0.75); bl.scale.set(1 / SPRITE_RES); bl.position.set(bp.x, bp.y); bl.blendMode = 'add';
+      boat = { sprite: bs, lit: bl, depth: lx + ly1 + 40 };
+    }
   }
   const px = sites.amusement ? sites.amusement.x : Math.max(4, w - 9), py0 = h + 2.3, py1 = h + 14;
   if (sites.amusement) {
-  quad(g, [px, py0], [px + 3, py0], [px + 3, py1], [px, py1]); g.fill({ color: 0x7a5c3c });
+  quad(g, [px, py0], [px + 3, py0], [px + 3, py1], [px, py1]); g.fill(groundFill(plankTex, 2.6, 0x7a5c3c, 0xc8b8a8));
   for (let y = py0; y < py1; y += 0.33) { const a = toScreen(px, y), b = toScreen(px + 3, y); g.moveTo(a.x, a.y).lineTo(b.x, b.y); }
   g.stroke({ width: 1, color: 0x4a3420, alpha: 0.5 });
   for (let y = py0 + 0.5; y < py1; y += 1.5) for (const x of [px, px + 3]) { const p = toScreen(x, y); g.moveTo(p.x, p.y).lineTo(p.x, p.y + 10); }
   g.stroke({ width: 2, color: 0x3a2a1a, alpha: 0.9 });
-  const wheel = ferrisWheel();
-  const wp = toScreen(px + 1.5, py1 - 2);
-  const ws = new Sprite(Texture.from(wheel.day)); ws.anchor.set(0.5, 1); ws.scale.set(1 / SPRITE_RES); ws.position.set(wp.x, wp.y);
-  const wl = new Sprite(Texture.from(wheel.lit)); wl.anchor.set(0.5, 1); wl.scale.set(1 / SPRITE_RES); wl.position.set(wp.x, wp.y); wl.blendMode = 'add';
-  objects.push({ sprite: ws, depth: px + py1 + 50, lit: wl });
-  const pav = pavilion();
-  const pp = toScreen(px + 1.5, py0 + 3.5);
-  const ps = new Sprite(Texture.from(pav.day)); ps.anchor.set(0.5, 1); ps.scale.set(1 / SPRITE_RES); ps.position.set(pp.x, pp.y);
-  const pl = new Sprite(Texture.from(pav.lit)); pl.anchor.set(0.5, 1); pl.scale.set(1 / SPRITE_RES); pl.position.set(pp.x, pp.y); pl.blendMode = 'add';
-  objects.push({ sprite: ps, depth: px + py0 + 5 + 50, lit: pl });
+  // imported pictures when the art pack has them, otherwise the drawings below
+  const place = (name: string, size: { h?: number; w?: number }, tx: number, ty: number, depth: number, fallback: (() => { day: HTMLCanvasElement; lit: HTMLCanvasElement }) | null) => {
+    const q = toScreen(tx, ty);
+    const pp = packProp(pack, name, size);
+    if (pp) {
+      pp.sprite.position.set(q.x, q.y); pp.lit?.position.set(q.x, q.y);
+      objects.push({ sprite: pp.sprite, depth, lit: pp.lit ?? undefined });
+    } else if (fallback) {
+      const art = fallback();
+      const ds = new Sprite(Texture.from(art.day)); ds.anchor.set(0.5, 1); ds.scale.set(1 / SPRITE_RES); ds.position.set(q.x, q.y);
+      const dl = new Sprite(Texture.from(art.lit)); dl.anchor.set(0.5, 1); dl.scale.set(1 / SPRITE_RES); dl.position.set(q.x, q.y); dl.blendMode = 'add';
+      objects.push({ sprite: ds, depth, lit: dl });
+    }
+  };
+  place('ferris-wheel', { h: 240 }, px + 1.5, py1 - 2, px + py1 + 50, ferrisWheel);
+  place('carousel', { w: 120 }, px + 1.5, py0 + 7.2, px + py0 + 7.2 + 50, null);
+  place('pavilion', { w: 180 }, px + 1.5, py0 + 3.5, px + py0 + 5 + 50, pavilion);
   }
 
   // ---- the rest of the city to the north and west, fading into the dark ----
@@ -116,8 +149,8 @@ export function buildOutskirts(map: MapData): Outskirts {
     for (let by = -ring + 1; by < map.bh; by++) blocks.push({ x: -ring * PERIOD + ROAD, y: by * PERIOD + ROAD, ring });
   }
   // asphalt under the far city
-  quad(city, [-3 * PERIOD, -3 * PERIOD], [w, -3 * PERIOD], [w, 0], [-3 * PERIOD, 0]); city.fill({ color: 0x1e2024 });
-  quad(city, [-3 * PERIOD, 0], [0, 0], [0, h], [-3 * PERIOD, h]); city.fill({ color: 0x1e2024 });
+  quad(city, [-3 * PERIOD, -3 * PERIOD], [w, -3 * PERIOD], [w, 0], [-3 * PERIOD, 0]); city.fill(groundFill(asphaltTex, 3, 0x1e2024, 0x707070));
+  quad(city, [-3 * PERIOD, 0], [0, 0], [0, h], [-3 * PERIOD, h]); city.fill(groundFill(asphaltTex, 3, 0x1e2024, 0x707070));
   blocks.sort((a, b) => a.x + a.y - (b.x + b.y));
   const boxes: { x: number; y: number; s: number; hgt: number; col: number; ring: number }[] = [];
   for (const b of blocks) {

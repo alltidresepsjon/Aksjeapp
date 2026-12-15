@@ -196,6 +196,51 @@ Felles setning:
 
 Vanlige gangstere uten eget portrett får et portrett tegnet i kode.
 
+## 4c. Gjenstander i byen og på stranden
+
+Gjenstander er lykter, benker, trær, pariserhjul og lignende. Hver lages som ett objekt sett fra sørøst, i samme isometriske vinkel som husene. Bakgrunnen skal være hvit, og det skal ikke være noen skygge utenfor objektet. Spillet skalerer dem selv til riktig høyde.
+
+Legg til dette i hver gjenstandsprompt:
+> *A single game prop seen from the south-east in strict isometric parallel projection (2:1), standing on the ground with its base at the bottom centre of the image. Exactly one object, fully visible, nothing else, no ground plane, no text.*
+
+| Filnavn | Prompt |
+|---|---|
+| `prop-lamp.png` | A tall 1920s cast-iron street lamp: fluted dark green post, ornate base, a single glass lantern on top glowing warm amber. |
+| `prop-hydrant.png` | A squat red cast-iron fire hydrant with brass caps. |
+| `prop-mailbox.png` | A 1920s dark blue US-style mailbox on four short legs, rounded top. |
+| `prop-trash.png` | A galvanised steel trash can with a lid, slightly dented. |
+| `prop-bench.png` | A park bench with green-painted wooden slats and black cast-iron ends, its long side running from bottom-left to top-right. |
+| `prop-newsstand.png` | A small wooden newspaper kiosk with a green roof, stacks of newspapers and magazines on the counter (no readable text). |
+| `prop-clock.png` | A tall green cast-iron sidewalk clock on a post, white clock face, gilded trim. |
+| `prop-barrels.png` | Three oak whiskey barrels with iron hoops, two standing and one on top. |
+| `prop-crates.png` | A stack of three wooden shipping crates with rope handles. |
+| `prop-tree-1.png` | A mature leafy elm tree with a full rounded crown, dark green summer leaves. |
+| `prop-tree-2.png` | A tall plane tree with dappled bark and a broad crown. |
+| `prop-tree-3.png` | A young linden tree with a lighter green crown, in a small iron tree guard. |
+| `prop-bandstand.png` | An octagonal Victorian park bandstand: white wooden columns, green copper roof with a small spire, a low railing, steps. |
+| `prop-statue.png` | A bronze statue of a 19th-century city founder on a tall granite plinth, green patina. |
+| `prop-ferris-wheel.png` | A seaside Ferris wheel from the 1920s: white steel spokes, A-frame legs, twelve brightly painted gondolas (red, blue, yellow, green), strings of light bulbs on the rim. |
+| `prop-carousel.png` | A 1920s merry-go-round: round striped red-and-cream canopy with a gilded crown on top, carved painted horses on brass poles, mirrors and light bulbs around the rim. |
+| `prop-pavilion.png` | A seaside pier pavilion: a long white wooden hall with a green pitched roof, a red pennant on top, a striped awning along the front and light bulbs along the roofline. |
+| `prop-motorboat.png` | A long varnished mahogany rum-runner motorboat with a small cabin and wooden crates on deck, its bow pointing to the top-right, floating on a little patch of dark water. |
+
+## 4d. Bakketeksturer (sømløse, sett rett ovenfra)
+
+Bakketeksturer er asfalt, fortau, gress, brostein, strand, sjø og plankegulv. Disse lages **rett ovenfra** som flate, sømløse mønstre, og spillet vipper dem selv over i isometrisk vinkel. Bruk kvadratisk format, 1024×1024.
+
+Legg til dette i hver teksturprompt:
+> *A seamless tileable texture seen exactly from straight above (orthographic top-down, no perspective, no horizon), evenly lit with no shadows from outside, filling the whole square edge to edge. Muted, slightly dark colours that sit well under small game characters. No objects, no text, no borders.*
+
+| Filnavn | Prompt |
+|---|---|
+| `texture-asphalt.png` | Old 1920s city street paving: dark grey worn asphalt with fine cracks, patches and tar seams. |
+| `texture-sidewalk.png` | A city sidewalk of large square grey-beige concrete slabs, about four slabs across the image, worn joints. |
+| `texture-grass.png` | Well-kept park lawn: short dense green grass with subtle variation and a few clover patches. |
+| `texture-cobbles.png` | A town square paved with rounded grey and ochre granite cobblestones. |
+| `texture-sand.png` | Fine pale golden beach sand with gentle ripples and a few tiny shells. |
+| `texture-water.png` | Dark teal-blue harbour sea water with small gentle waves and soft highlights. |
+| `texture-planks.png` | A boardwalk deck of weathered honey-brown wooden planks running straight across the image from left to right, about eight planks across, with nail heads. |
+
 ## 5. Grensesnitt: åpningsskjerm, skjermbilder og teksturer
 
 Disse bildene **beholder bakgrunnen**, bortsett fra logoen. Du kan bruke en egen ChatGPT-samtale for dem. Lim inn stilbeskrivelsen og si at kamera- og innrammingsreglene ikke gjelder her.

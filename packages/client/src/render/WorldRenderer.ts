@@ -5,7 +5,7 @@ import {
   BTYPES, nightFactor, PathFinder, type Building, type FamId, type GameEvent, type MapData, type Unit, type Vehicle, type ViewState,
 } from '@bg/shared';
 import { drawGround, isParkBlock } from './ground';
-import { buildOutskirts, type Outskirts } from './outskirts';
+import { buildOutskirts, packProp, type Outskirts } from './outskirts';
 import { PERIOD as BLOCK_PERIOD, ROAD as ROAD_W } from '@bg/shared';
 import { BUILDING_RES, INSET, buildingArt, burnedArt, type BuildingArt } from './tex/buildings';
 import { SPRITE_RES, carFrame, corpse, dot, flag, glow, lampPost, personFrames, tree, type PersonLook } from './tex/sprites';
@@ -22,9 +22,11 @@ export type Hit =
   | { k: 'ground'; x: number; y: number };
 
 interface BSprite { b: Building; art: BuildingArt; spr: Sprite; lit: Sprite; flag: Sprite; burned: Texture | null; dayTex: Texture; depth: number; poly: number[]; fade: number; custom: boolean }
-interface USprite { root: Container; body: Sprite; shadow: Sprite; frames: Texture[]; key: string; seen: number; base?: number; single?: boolean; walked?: number; lx?: number; ly?: number }
+interface USprite { root: Container; body: Sprite; shadow: Sprite; frames: Texture[]; key: string; seen: number; base?: number; single?: boolean; walked?: number; lx?: number; ly?: number; away?: boolean }
 /** Height of a person in world pixels: a storey is about 37, so people read clearly but stay below the first floor. */
 const PERSON_H = 28;
+/** Height of imported street props in world pixels (a person is 28). */
+const PROP_H: Partial<Record<PropKind, number>> = { hydrant: 12, mailbox: 18, trash: 14, bench: 14, newsstand: 34, clock: 52, barrels: 18, crates: 20 };
 /** Width of an imported car picture in world pixels (about one and a half tiles long). */
 const CAR_W = 72;
 /** Walk cycle: the step frames between the standing frame, one step per STRIDE pixels walked, so feet don't slide. */
@@ -32,7 +34,11 @@ const WALK = [1, 0, 2, 0];
 const STRIDE = 5;
 /** Picks the walk frame from the distance walked since the sprite was made. */
 function walkFrame(us: USprite, x: number, y: number, walking: boolean): number {
-  if (us.lx !== undefined && us.ly !== undefined) us.walked = (us.walked ?? 0) + Math.hypot(x - us.lx, (y - us.ly) * 2);
+  if (us.lx !== undefined && us.ly !== undefined) {
+    us.walked = (us.walked ?? 0) + Math.hypot(x - us.lx, (y - us.ly) * 2);
+    // walking up the screen shows the back view (when the art has one)
+    if (walking && Math.abs(y - us.ly) > 0.05) us.away = y < us.ly;
+  }
   us.lx = x; us.ly = y;
   return walking ? WALK[Math.floor((us.walked ?? 0) / STRIDE) % WALK.length] : 0;
 }
@@ -90,9 +96,9 @@ export class WorldRenderer {
 
   constructor(public app: Application, public map: MapData, private sess: Session, private pack: ArtPack | null = null) {
     this.explored = new Uint8Array(map.w * map.h);
-    this.groundG = drawGround(map);
+    this.groundG = drawGround(map, pack);
     this.objects.sortableChildren = true;
-    this.out = buildOutskirts(map);
+    this.out = buildOutskirts(map, pack);
     this.root.addChild(this.out.back, this.groundG, this.ownerG, this.fxGround, this.fogG, this.objects, this.lights, this.fx, this.strat, this.overlay);
     this.strat.visible = false;
     for (const o of this.out.objects) {
@@ -108,7 +114,8 @@ export class WorldRenderer {
       for (let y = -6; y < map.h; y += 4) spots.push({ x: map.w + 2.0, y });
       for (const l of spots) {
         const p = toScreen(l.x, l.y);
-        const s = new Sprite(lampTex2); s.anchor.set(0.5, 57 / 60); s.scale.set(1 / SPRITE_RES); s.position.set(p.x, p.y); s.zIndex = l.x + l.y;
+        const s = this.lampSprite(lampTex2, p.x, p.y);
+        s.zIndex = l.x + l.y;
         this.objects.addChild(s); this.props.push(s);
         const gl = new Sprite(this.glowTex); gl.anchor.set(0.5); gl.blendMode = 'add'; gl.scale.set(1.2); gl.position.set(p.x, p.y);
         this.lights.addChild(gl); this.lampGlows.push(gl);
@@ -118,8 +125,11 @@ export class WorldRenderer {
     for (let by = 0; by < map.bh; by++) for (let bx = 0; bx < map.bw; bx++) {
       if (!isParkBlock(map, bx, by)) continue;
       const cx = bx * BLOCK_PERIOD + ROAD_W + 3, cy = by * BLOCK_PERIOD + ROAD_W + 3;
-      const a = propArt((bx + by) % 2 ? 'statue' : 'bandstand');
-      const sp = new Sprite(Texture.from(a.cv)); sp.anchor.set(a.ax, a.ay); sp.scale.set(1 / SPRITE_RES);
+      const kind = (bx + by) % 2 ? 'statue' : 'bandstand';
+      const pp = packProp(this.pack, kind, kind === 'statue' ? { h: 80 } : { w: 110 });
+      let sp: Sprite;
+      if (pp) sp = pp.sprite;
+      else { const a = propArt(kind); sp = new Sprite(Texture.from(a.cv)); sp.anchor.set(a.ax, a.ay); sp.scale.set(1 / SPRITE_RES); }
       const q = toScreen(cx, cy); sp.position.set(q.x, q.y); sp.zIndex = cx + cy;
       this.objects.addChild(sp); this.props.push(sp);
       this.parkCenters.push({ x: cx, y: cy });
@@ -132,10 +142,7 @@ export class WorldRenderer {
     const lampTex = Texture.from(lampPost());
     for (const l of map.lamps) {
       const p = toScreen(l.x, l.y);
-      const s = new Sprite(lampTex);
-      s.anchor.set(0.5, 57 / 60);
-      s.scale.set(1 / SPRITE_RES);
-      s.position.set(p.x, p.y);
+      const s = this.lampSprite(lampTex, p.x, p.y);
       s.zIndex = l.x + l.y;
       this.objects.addChild(s);
       this.props.push(s);
@@ -152,9 +159,9 @@ export class WorldRenderer {
       // keep paths, the ring walk and the bandstand clear
       if (this.parkCenters.some((c) => { const dx = t.x - c.x, dy = t.y - c.y, d = Math.hypot(dx, dy); return d < 1.2 || (d > 1.55 && d < 2.4) || ((Math.abs(dx) < 0.45 || Math.abs(dy) < 0.45) && d < 3.1); })) return;
       const p = toScreen(t.x, t.y);
-      const s = new Sprite(treeTex[i % treeTex.length]);
-      s.anchor.set(0.5, 60 / 64);
-      s.scale.set((0.9 + (i % 5) * 0.06) / SPRITE_RES);
+      const pt = packProp(this.pack, 'tree', { h: 64 * (0.9 + (i % 5) * 0.07) }, i);
+      const s = pt ? pt.sprite : new Sprite(treeTex[i % treeTex.length]);
+      if (!pt) { s.anchor.set(0.5, 60 / 64); s.scale.set((0.9 + (i % 5) * 0.06) / SPRITE_RES); }
       s.position.set(p.x, p.y);
       s.zIndex = t.x + t.y;
       this.objects.addChild(s);
@@ -169,10 +176,15 @@ export class WorldRenderer {
   private placeStreetProps() {
     const map = this.map;
     const rnd = artRng(map.w * 131 + map.h * 7 + map.lots.length);
-    const tex = new Map<PropKind, { t: Texture; ax: number; ay: number }>();
+    const tex = new Map<PropKind, { t: Texture; ax: number; ay: number; s?: number }>();
     const get = (k: PropKind) => {
       let v = tex.get(k);
-      if (!v) { const a = propArt(k); v = { t: Texture.from(a.cv), ax: a.ax, ay: a.ay }; tex.set(k, v); }
+      if (!v) {
+        const pic = this.pack?.prop(k);
+        if (pic) v = { t: pic.tex, ax: 0.5, ay: 0.98, s: (PROP_H[k] ?? 16) / pic.tex.height };
+        else { const a = propArt(k); v = { t: Texture.from(a.cv), ax: a.ax, ay: a.ay }; }
+        tex.set(k, v);
+      }
       return v;
     };
     const tile = (x: number, y: number) => (x < 0 || y < 0 || x >= map.w || y >= map.h ? -1 : map.tiles[y * map.w + x]);
@@ -193,7 +205,7 @@ export class WorldRenderer {
         const a = get(kind);
         const sp = new Sprite(a.t);
         sp.anchor.set(a.ax, a.ay);
-        sp.scale.set(1 / SPRITE_RES);
+        sp.scale.set(a.s ?? 1 / SPRITE_RES);
         const q = toScreen(px, py);
         sp.position.set(q.x, q.y);
         sp.zIndex = px + py;
@@ -219,6 +231,15 @@ export class WorldRenderer {
     }
   }
   private parked: { sp: Sprite; fr: CarFrame; color: number }[] = [];
+  /** A street lamp: the imported picture when there is one (its lantern glows at night), otherwise the drawing. */
+  private lampSprite(fallback: Texture, x: number, y: number): Sprite {
+    const pp = packProp(this.pack, 'lamp', { h: 58 });
+    if (!pp) { const s = new Sprite(fallback); s.anchor.set(0.5, 57 / 60); s.scale.set(1 / SPRITE_RES); s.position.set(x, y); return s; }
+    pp.sprite.position.set(x, y);
+    if (pp.lit) { pp.lit.position.set(x, y); this.lights.addChild(pp.lit); this.lampLits.push(pp.lit); }
+    return pp.sprite;
+  }
+  private lampLits: Sprite[] = [];
   private parkCenters: { x: number; y: number }[] = [];
   /** Zoomed-out strategy view: coloured plots, street names, business icons, people as dots. */
   private strat = new Container();
@@ -591,6 +612,7 @@ export class WorldRenderer {
     for (const s of this.props) s.tint = ambient;
     for (const c of this.parked) this.applyCar(c.sp, c.fr, c.color, ambient);
     for (const g of this.lampGlows) { g.alpha = nf * 0.75; g.visible = nf > 0.05; }
+    for (const g of this.lampLits) { g.alpha = nf; g.visible = nf > 0.05; }
 
     // events
     for (const e of view.events) {
@@ -653,10 +675,15 @@ export class WorldRenderer {
       const aiming = u.target >= 0 && view.time - u.lastShot < 1.2;
       const walking = u.moving || u.path.length > 0;
       const step = walkFrame(us, sp.x, sp.y, walking);
-      const frame = aiming ? 3 : step;
-      us.body.texture = us.frames[frame];
+      if (aiming) {
+        const t = view.units.find((o) => o.id === u.target);
+        if (t) us.away = t.x + t.y < u.x + u.y;
+      }
+      const back = us.away && us.frames.length >= 8 ? 4 : 0;
+      us.body.texture = us.frames[(aiming ? 3 : step) + back];
       const big = (u.hero || u.boss ? 1.12 : 1) * (us.base ?? 1 / SPRITE_RES);
-      us.body.scale.set((u.face >= 0 ? 1 : -1) * big, big);
+      // front views face bottom-right, back views top-left
+      us.body.scale.set((u.face >= 0 ? 1 : -1) * (back ? -1 : 1) * big, big);
       if (us.single) {
         // one still picture: bob while walking, lean when shooting
         us.body.y = walking ? -Math.abs(Math.sin(now * 10 + u.id)) * 2.5 : 0;
@@ -760,9 +787,11 @@ export class WorldRenderer {
         vs.head.rotation = Math.atan2(dirv.y, dirv.x);
       } else {
         const us = s as USprite;
-        us.body.texture = us.frames[walkFrame(us, sp.x, sp.y, w.moving)];
+        const step = walkFrame(us, sp.x, sp.y, w.moving);
+        const back = us.away && us.frames.length >= 8 ? 4 : 0;
+        us.body.texture = us.frames[step + back];
         const base = us.base ?? 1 / SPRITE_RES;
-        us.body.scale.set((w.face >= 0 ? 1 : -1) * base, base);
+        us.body.scale.set((w.face >= 0 ? 1 : -1) * (back ? -1 : 1) * base, base);
         if (us.single) us.body.y = w.moving ? -Math.abs(Math.sin(this.time * 10 + w.id)) * 2 : 0;
         us.body.tint = mix(ambient, 0x000000, 0.08);
       }
