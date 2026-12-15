@@ -959,7 +959,7 @@
     "prop-fallen-corrado": {
       "file": "props/prop-fallen-corrado.png",
       "w": 256,
-      "h": 169,
+      "h": 168,
       "lit": "props/prop-fallen-corrado-lit.png"
     },
     "prop-fallen-doyle": {
@@ -983,7 +983,7 @@
     "prop-fallen-police": {
       "file": "props/prop-fallen-police.png",
       "w": 256,
-      "h": 183,
+      "h": 182,
       "lit": "props/prop-fallen-police-lit.png"
     },
     "prop-ferris-wheel": {
@@ -1007,7 +1007,7 @@
     "prop-gun-rifle": {
       "file": "props/prop-gun-rifle.png",
       "w": 256,
-      "h": 154
+      "h": 155
     },
     "prop-gun-tommy": {
       "file": "props/prop-gun-tommy.png",

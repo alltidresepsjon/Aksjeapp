@@ -833,7 +833,7 @@ export class WorldRenderer {
           const s = new Sprite(pic);
           s.anchor.set(0.5, 0.6);
           // the pictures are side views: tilt and flatten them so the gun lies along the street
-          const k = (long ? PERSON_H * 0.85 : PERSON_H * 0.5) / pic.width;
+          const k = (long ? PERSON_H * 0.75 : PERSON_H * 0.42) / pic.width;
           const flip = d.id % 2 ? -1 : 1;
           s.scale.set(k * flip, k * 0.6);
           s.rotation = -0.42 * flip;
@@ -964,8 +964,8 @@ export class WorldRenderer {
     if (pic) {
       s = new Sprite(pic);
       s.anchor.set(0.5, 0.62);
-      // about as long as a standing person is tall, plus the dropped hat and gun
-      s.scale.set(PERSON_H * 1.55 / pic.width);
+      // head to feet about as long as a standing person is tall (the picture adds spread arms and the hat)
+      s.scale.set(PERSON_H * 1.12 / pic.width);
       if ((x * 7 + y * 13) % 2 > 1) s.scale.x *= -1;
     } else {
       const key = 'corpse-' + (color ?? 'x');

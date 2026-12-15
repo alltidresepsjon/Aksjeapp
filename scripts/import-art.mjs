@@ -151,6 +151,27 @@ function bbox(data, w, h) {
 }
 
 /** Clears pockets of plain white background trapped between legs and arms (the border flood fill can't reach them). */
+/**
+ * Peels the light grey halo that image models leave around a figure (soft white-ish shadow and
+ * anti-aliasing against the white background): edge pixels that are pale and colourless go, a few
+ * pixels deep, so the figure does not get a white outline on the dark street.
+ */
+function peelLight(data, w, h, passes = 3) {
+  const A = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : data[(y * w + x) * 4 + 3]);
+  for (let p = 0; p < passes; p++) {
+    const kill = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (data[i + 3] === 0) continue;
+      if (A(x - 1, y) && A(x + 1, y) && A(x, y - 1) && A(x, y + 1)) continue;
+      const lo = Math.min(data[i], data[i + 1], data[i + 2]), hi = Math.max(data[i], data[i + 1], data[i + 2]);
+      if (lo > 165 && hi - lo < 28) kill.push(i + 3);
+    }
+    if (!kill.length) break;
+    for (const i of kill) data[i] = 0;
+  }
+}
+
 function clearWhitePockets(data, w, h, minSize = 40) {
   const white = (k) => { const i = k * 4; return data[i + 3] > 200 && data[i] > 246 && data[i + 1] > 246 && data[i + 2] > 246; };
   const seen = new Uint8Array(w * h);
@@ -272,6 +293,8 @@ async function main() {
     const removed = t.keepBg ? false : removeBackground(data, info.width, info.height);
     if (!t.keepBg) defringe(data, info.width, info.height);
     if (t.cat === 'people' && removed) { clearWhitePockets(data, info.width, info.height); defringe(data, info.width, info.height); }
+    // bodies and guns on the ground lie on dark asphalt, where any pale halo shows as a white outline
+    if (/^prop-(fallen|gun)-/.test(name) && removed) { clearWhitePockets(data, info.width, info.height); peelLight(data, info.width, info.height); defringe(data, info.width, info.height); }
     if (t.cat === 'people' && info.width / info.height >= 1.3) {
       const r = await importSheet(data, info.width, info.height, name, t.height);
       if (!r) { console.warn(`  ! ${f}: could not find four poses`); continue; }
