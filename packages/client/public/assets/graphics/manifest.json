@@ -707,6 +707,11 @@
       "w": 128,
       "h": 78
     },
+    "aim": {
+      "file": "icons/icon-aim.png",
+      "w": 128,
+      "h": 128
+    },
     "all": {
       "file": "icons/icon-all.png",
       "w": 128,
@@ -751,6 +756,11 @@
       "file": "icons/icon-cargo.png",
       "w": 128,
       "h": 127
+    },
+    "charm": {
+      "file": "icons/icon-charm.png",
+      "w": 128,
+      "h": 119
     },
     "clear": {
       "file": "icons/icon-clear.png",
@@ -852,6 +862,11 @@
       "w": 128,
       "h": 111
     },
+    "muscle": {
+      "file": "icons/icon-muscle.png",
+      "w": 128,
+      "h": 141
+    },
     "paper": {
       "file": "icons/icon-paper.png",
       "w": 128,
@@ -886,6 +901,11 @@
       "file": "icons/icon-spring.png",
       "w": 128,
       "h": 153
+    },
+    "stealth": {
+      "file": "icons/icon-stealth.png",
+      "w": 128,
+      "h": 173
     },
     "takeover": {
       "file": "icons/icon-takeover.png",

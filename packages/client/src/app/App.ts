@@ -12,7 +12,7 @@ import { LocalSession } from '../session/LocalSession';
 import { Net, NetSession } from '../session/NetSession';
 import { audio } from '../audio/Audio';
 import { loadArtPack } from '../render/artPack';
-import { $, $$, el, esc, money } from '../ui/dom';
+import { $, $$, el, esc, money, statIcons } from '../ui/dom';
 import { packPortrait, portrait, stars, statStars } from '../ui/portraits';
 import type { ArtPack } from '../render/artPack';
 
@@ -52,7 +52,11 @@ export class App {
     void loadArtPack().then((p) => {
       this.pack = p;
       const st = document.documentElement.style;
-      for (const n of ['panel', 'paper', 'button']) { const u = p.ui(n); if (u) st.setProperty(`--ui-${n}`, `url(${u})`); }
+      for (const n of ['panel', 'paper', 'button']) { const u = p.ui(n); if (u) st.setProperty(`--ui-${n}`, `url(${new URL(u, location.href).href})`); }
+      // painted stat icons replace the emoji (style.css .painted-stats .sic)
+      let all = true;
+      for (const n of ['muscle', 'aim', 'charm', 'stealth']) { const u = p.icon(n); if (u) st.setProperty(`--ic-${n}`, `url(${new URL(u, location.href).href})`); else all = false; }
+      if (all) document.documentElement.classList.add('painted-stats');
     });
     this.screen = el('<div class="screen"></div>');
     root.appendChild(this.screen);
@@ -173,7 +177,7 @@ export class App {
     const s = this.save!;
     const next = CHAPTERS[s.chapter];
     const roster = s.roster.map((r) => {
-      const icons = { muscle: '💪', aim: '🎯', charm: '🗣', stealth: '🥷' } as const;
+      const icons = statIcons;
       const stats = r.sp > 0
         ? (['muscle', 'aim', 'charm', 'stealth'] as StatKey[]).map((k) => `<span class="st">${icons[k]}${stars(r.stats[k], k)}${r.stats[k] < 10 ? ` <button class="mini" data-sp="${r.id}" data-stat="${k}">+</button>` : ''}</span>`).join('')
         : statStars(r.stats);

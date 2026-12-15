@@ -352,6 +352,10 @@ Felles setning til alle ikonene:
 | `icon-skip.png` | an hourglass with a moon and sun |
 | `icon-zoom-in.png` | a magnifying glass with a plus |
 | `icon-zoom-out.png` | a magnifying glass with a minus |
+| `icon-muscle.png` | a flexed arm with a rolled-up shirt sleeve (Muscle) |
+| `icon-aim.png` | a round gun sight crosshair (Aim) |
+| `icon-charm.png` | a tipped fedora with a red carnation (Charm) |
+| `icon-stealth.png` | a shadowy figure in a long coat and low hat, half hidden (Stealth) |
 | `icon-fire.png` | a pink dismissal slip pinned with a dagger |
 | `icon-close.png` | a padlock on a chained door |
 | `icon-hostage.png` | a pair of handcuffs |

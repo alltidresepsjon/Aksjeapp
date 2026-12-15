@@ -1,3 +1,4 @@
+import { statIcons } from './dom';
 // Small painted-style portraits drawn in code, one per person (replaced by imported portrait-*.png when present).
 
 import type { Unit } from '@bg/shared';
@@ -84,5 +85,5 @@ export function stars(v: number, label = ''): string {
 }
 
 export function statStars(s: { muscle: number; aim: number; charm: number; stealth: number }): string {
-  return `<span class="statstars"><span>💪${stars(s.muscle, 'Muscle')}</span><span>🎯${stars(s.aim, 'Aim')}</span><span>🗣${stars(s.charm, 'Charm')}</span><span>🥷${stars(s.stealth, 'Stealth')}</span></span>`;
+  return `<span class="statstars"><span>${statIcons.muscle}${stars(s.muscle, 'Muscle')}</span><span>${statIcons.aim}${stars(s.aim, 'Aim')}</span><span>${statIcons.charm}${stars(s.charm, 'Charm')}</span><span>${statIcons.stealth}${stars(s.stealth, 'Stealth')}</span></span>`;
 }

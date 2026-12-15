@@ -363,3 +363,16 @@ h4.sub { margin: 14px 0 6px; color: var(--gold); font-family: Limelight, serif; 
 .fame .score { font-family: Limelight, serif; color: var(--gold); font-size: 17px; text-align: right; }
 
 .card.hurt img { filter: sepia(1) saturate(6) hue-rotate(-30deg) brightness(.9); }
+
+/* stat symbols: emoji until the painted icons are loaded */
+.sic { font-style: normal; }
+.painted-stats .sic {
+  display: inline-block; width: 15px; height: 15px; font-size: 0; vertical-align: -3px; margin-right: 2px;
+  background: center / contain no-repeat;
+}
+.painted-stats .sic[data-stat="muscle"] { background-image: var(--ic-muscle); }
+.painted-stats .sic[data-stat="aim"] { background-image: var(--ic-aim); }
+.painted-stats .sic[data-stat="charm"] { background-image: var(--ic-charm); }
+.painted-stats .sic[data-stat="stealth"] { background-image: var(--ic-stealth); }
+.painted-stats .statstars > span, .painted-stats .st { display: inline-flex; align-items: center; gap: 2px; }
+.painted-stats .sic { vertical-align: middle; flex: none; }

@@ -23,4 +23,7 @@ export function setHtml(node: HTMLElement, html: string) {
   (node as HTMLElement & { _h?: string })._h = html;
   node.innerHTML = html;
 }
-export const statIcons = { muscle: '💪', aim: '🎯', charm: '🗣', stealth: '🥷' } as const;
+const STAT_EMOJI = { muscle: '💪', aim: '🎯', charm: '🗣', stealth: '🥷' } as const;
+/** Stat symbol: an emoji until the painted icons load (then CSS swaps in the picture, see .sic). */
+export const statIcon = (k: keyof typeof STAT_EMOJI) => `<i class="sic" data-stat="${k}" title="${k[0].toUpperCase() + k.slice(1)}">${STAT_EMOJI[k]}</i>`;
+export const statIcons = { muscle: statIcon('muscle'), aim: statIcon('aim'), charm: statIcon('charm'), stealth: statIcon('stealth') } as const;

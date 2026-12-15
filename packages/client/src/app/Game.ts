@@ -906,7 +906,7 @@ export class Game {
       ${rows}
       ${cars ? `<h4 class="sub">Cars</h4>${cars}` : ''}
       ${hostages ? `<h4 class="sub">In the cellar</h4>${hostages}` : ''}
-      <p class="hint">Tap people to select them, then tap a building or a spot on the map. Tap a rival to attack. Right-click or long-press does the obvious thing. 💪 Muscle: health and muscling in · 🎯 Aim: hitting the target · 🗣 Charm: extortion and deals · 🥷 Stealth: less heat, harder to spot. Select several and press 👑 to put them under a lieutenant.</p>`);
+      <p class="hint">Tap people to select them, then tap a building or a spot on the map. Tap a rival to attack. Right-click or long-press does the obvious thing. ${statIcons.muscle} Muscle: health and muscling in · ${statIcons.aim} Aim: hitting the target · ${statIcons.charm} Charm: extortion and deals · ${statIcons.stealth} Stealth: less heat, harder to spot. Select several and press 👑 to put them under a lieutenant.</p>`);
   }
 
   private paperPane(v: ViewState) {
