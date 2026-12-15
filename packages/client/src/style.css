@@ -475,3 +475,22 @@ h4.sub { margin: 14px 0 6px; color: var(--gold); font-family: Limelight, serif; 
   #selbar .acts + .acts { margin: 0; padding-left: 5px; border-left: 1px solid var(--line); }
   #selbar .x { top: 50%; transform: translateY(-50%); }
 }
+/* the order bar folds away (phones, after an order) */
+#selbar .more { display: none; }
+@media (pointer: coarse) {
+  #selbar .more { display: block; position: absolute; right: 44px; top: 6px; background: #262a33; border: 1px solid var(--line); color: var(--gold); border-radius: 8px; padding: 4px 10px; font-size: 12px; font-weight: 600; }
+  #selbar .selhead { padding-right: 110px; }
+  #selbar.slim .acts, #selbar.slim .hint, #selbar.slim .selhead .mute.small { display: none !important; }
+  #selbar.slim .selhead { margin-bottom: 0; }
+  #selbar.slim { padding-top: 8px; padding-bottom: 8px; }
+}
+/* lessons fold to one line while you play */
+#adv-tut { cursor: pointer; }
+#adv-tut small { display: flex; justify-content: space-between; gap: 10px; }
+#adv-tut .fold { color: #6a5f4a; letter-spacing: 0; text-transform: none; }
+#adv-tut.mini { width: auto; padding: 6px 12px; }
+#adv-tut.mini { font-size: 0; }
+#adv-tut.mini small { margin: 0; font-size: 11px; }
+#adv-tut.mini .skip { display: none; }
+@media (max-height: 500px) and (pointer: coarse) { #selbar .more { display: none !important; } }
+#adv-tut.mini small { white-space: nowrap; }

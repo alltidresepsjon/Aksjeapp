@@ -324,7 +324,7 @@ export class Game {
     this.renderLog();
   }
   private cmd(c: Command) {
-    if (c.c === 'move' || c.c === 'act' || c.c === 'attack') this.ordersGiven++;
+    if (c.c === 'move' || c.c === 'act' || c.c === 'attack') { this.ordersGiven++; if (touchUi()) this.barSlim = true; }
     const err = this.sess.command(c);
     if (err) this.toast(err, false, undefined, false);
     else if (c.c === 'drive' || c.c === 'route') audio.engine(0.55);
@@ -343,6 +343,9 @@ export class Game {
     audio.unlock();
     // an open message log closes on any tap on the map
     if (this.logOpen) { this.toggleLog(false); return; }
+    // playing on the map folds the lesson card and clears the advisor's remark
+    if (this.tutStep >= 0 && !this.tutMini && performance.now() - this.tutShownAt > 3000) this.tutMini = true;
+    $('#adv-bubble', this.root).className = '';
     const hit = this.renderer.pick(x, y);
     const v = this.sess.view();
     // a tap beside the command wheel only closes it
@@ -611,7 +614,9 @@ export class Game {
     };
     $('#adv-face', r).onclick = () => { audio.unlock(); this.toggleLog(); };
     $('#adv-tut', r).onclick = (e) => {
-      if ((e.target as HTMLElement).closest('[data-tut="skip"]')) { store.setItem('bg-tutorial-done', '1'); $('#adv-tut', r).className = ''; this.glow(null); }
+      if ((e.target as HTMLElement).closest('[data-tut="skip"]')) { store.setItem('bg-tutorial-done', '1'); $('#adv-tut', r).className = ''; this.glow(null); return; }
+      // the lesson folds away while you play; tap it to read it again
+      this.tutMini = !this.tutMini;
     };
     $('#adv-log', r).onclick = (e) => {
       const t = e.target as HTMLElement;
@@ -639,6 +644,12 @@ export class Game {
 
   /** How many orders the player has given: after a few the reminder line under the buttons goes away on phones. */
   private ordersGiven = 0;
+  /** the lesson card is folded to one line so it does not cover the map */
+  private tutMini = false;
+  private tutShownAt = 0;
+  /** on a phone the order bar folds to one line after an order */
+  private barSlim = false;
+  private barKey = '';
   private onUiAction(e: Event) {
     audio.unlock();
     const t = (e.target as HTMLElement).closest<HTMLElement>('[data-a]');
@@ -690,6 +701,7 @@ export class Game {
       case 'stopRoute': this.cmd({ c: 'stopRoute', v: this.selVehicle }); return;
       case 'hostage': this.cmd({ c: 'hostage', unit: id, what: t.dataset.v as 'interrogate' }); return;
       case 'closeCard': this.selBuilding = -1; break;
+      case 'barMore': this.barSlim = !this.barSlim; break;
       case 'cardFull': this.cardFull = true; break;
       case 'walk': { const b = v.buildings[this.selBuilding]; if (b) this.cmd({ c: 'move', units, x: b.door.x, y: b.door.y }); this.selBuilding = -1; break; }
       case 'goto': { const b = v.buildings[id]; if (b) { this.renderer.centerOnTile(b.door.x, b.door.y); this.selBuilding = id; } break; }
@@ -829,20 +841,22 @@ export class Game {
       { text: 'Night is coming, and the Doyles with it. Select everyone, tap the Corrado Bakery and press "Go inside / guard".', glow: '#maptools', done: () => !!hq && mine.filter((u) => u.loc === 'inside' && u.bld === hq.id).length >= 2 },
       { text: 'Inside, they shoot from the windows and heal up. Keep Nico alive. Arrows at the edge show where trouble is, and you can tap me any time to read what I have heard. Good luck.', done: () => this.tutT > 12 },
     ];
-    if (this.tutStep < 0) this.tutStep = 0;
+    if (this.tutStep < 0) { this.tutStep = 0; this.tutShownAt = performance.now(); }
     const st = steps[this.tutStep];
     if (!st) return;
     if (this.tutStep === steps.length - 1) this.tutT += 0.2;
     if (st.done()) {
       this.tutStep++;
       this.tutT = 0;
+      this.tutMini = false;
+      this.tutShownAt = performance.now();
       if (this.tutStep >= steps.length) { store.setItem('bg-tutorial-done', '1'); $('#adv-tut', this.root).className = ''; this.glow(null); return; }
       audio.click();
     }
     const cur = steps[this.tutStep];
     const el2 = $('#adv-tut', this.root);
-    el2.className = 'show';
-    setHtml(el2, `<small>Lesson ${this.tutStep + 1} of ${steps.length}</small>${esc(this.opts.names ? this.opts.names(cur.text) : cur.text)}<button class="skip" data-tut="skip">Skip the lessons</button>`);
+    el2.className = 'show' + (this.tutMini ? ' mini' : '');
+    setHtml(el2, `<small>Lesson ${this.tutStep + 1} of ${steps.length}<span class="fold">${this.tutMini ? 'Tap to read ▾' : 'Hide ▴'}</span></small>${esc(this.opts.names ? this.opts.names(cur.text) : cur.text)}<button class="skip" data-tut="skip">Skip the lessons</button>`);
     this.glow(cur.glow ?? null);
   }
   private glowSel: string | null = null;
@@ -1056,13 +1070,16 @@ export class Game {
     }
     const us = this.selectedUnits();
     if (!us.length) {
-      const showHint = this.selBuilding < 0 && this.mode === 'none';
+      const showHint = this.selBuilding < 0 && this.mode === 'none' && !store.getItem('bg-has-selected') && !$('#adv-tut', this.root).classList.contains('show');
       setHtml(bar, showHint ? '<div class="hint idle">👆 Tap one of your gangsters (portraits top left) to give orders</div>' : '');
       bar.classList.toggle('show', showHint);
       bar.classList.toggle('idle', showHint);
       return;
     }
     bar.classList.remove('idle');
+    if (!store.getItem('bg-has-selected')) store.setItem('bg-has-selected', '1');
+    const key = us.map((u) => u.id).join(',');
+    if (key !== this.barKey) { this.barKey = key; this.barSlim = false; }
     const stance = us.every((u) => u.stance === us[0].stance) ? us[0].stance : '';
     const retreat = us.every((u) => u.retreat);
     const specs = [...new Set(us.map((u) => u.spec).filter((s) => s !== 'none'))];
@@ -1074,6 +1091,7 @@ export class Game {
     else if (us.length >= 2) squadBtn = `<span class="mute small">A lieutenant needs level 2.</span>`;
     const title = us.length === 1 ? `${esc(us[0].name)} <span class="mute">· ${esc(us[0].role)} · L${us[0].level} · ${WEAPONS[us[0].weapon].name}</span> ${statStars(us[0].stats)}` : `${us.length} selected <span class="mute">· ${us.map((u) => esc(u.name.split(' ')[0])).join(', ')}</span>`;
     setHtml(bar, `<div class="selhead"><b>${title}</b>${specs.length ? `<div class="mute small">${specs.map((s) => esc(SPEC_INFO[s].ability)).join(' ')}</div>` : ''}</div>
+      <button class="more" data-a="barMore">${this.barSlim ? 'Orders ▴' : '▾'}</button>
       <button class="x" data-a="none" title="Deselect (Esc)">×</button>
       <div class="acts"><span class="lbl">Stance</span>
         <div class="seg" title="Aggression">${STANCES.map((s) => `<button class="${stance === s.k ? 'on' : ''}" data-a="stance" data-v="${s.k}" title="${esc(s.hint)}">${s.label}</button>`).join('')}</div>
@@ -1088,6 +1106,7 @@ export class Game {
       </div>
       <div class="hint">Tap a <b>building</b> for jobs · the <b>street</b> to walk there · a <b>rival</b> to attack</div>`);
     bar.classList.toggle('learned', this.ordersGiven >= 3);
+    bar.classList.toggle('slim', this.barSlim);
     bar.classList.add('show');
   }
 
