@@ -41,7 +41,9 @@ export type Order =
   /** Shadow someone at a distance without being noticed. */
   | { k: 'tail'; id: number; seen: number }
   /** Hold a spot and fight anyone who comes close. */
-  | { k: 'guard'; x: number; y: number };
+  | { k: 'guard'; x: number; y: number }
+  /** Walk to a gun lying in the street and take it. */
+  | { k: 'pickup'; id: number };
 
 /** Scripted behaviour for named NPCs (Mick Doyle's rounds, a bodyguard, a garrison). */
 export type Behavior =
@@ -219,7 +221,7 @@ export interface NewsItem { day: number; hour: number; text: string; big: boolea
 
 export type GameEvent =
   | { id: number; k: 'shot'; x: number; y: number; tx: number; ty: number; w: WeaponId; hit: boolean; fam: FamId; t?: number }
-  | { id: number; k: 'death'; x: number; y: number; fam: FamId; name: string; /** the unit that died (absent for a wrecked car) */ u?: number }
+  | { id: number; k: 'death'; x: number; y: number; fam: FamId; name: string; /** the unit that died (absent for a wrecked car) */ u?: number; /** the gun dropped beside the body */ drop?: number }
   | { id: number; k: 'capture'; b: number; fam: FamId; prev: FamId | null }
   | { id: number; k: 'fire'; b: number }
   | { id: number; k: 'cash'; x: number; y: number; amount: number; fam: FamId }
@@ -272,6 +274,9 @@ export interface ScriptTrigger {
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
+/** A gun lying in the street, dropped by someone who died. */
+export interface Drop { id: number; x: number; y: number; weapon: WeaponId; /** world time when it is gone (someone else took it) */ until: number }
+
 export interface WorldState {
   mode: 'campaign' | 'turf';
   chapter: string;
@@ -300,6 +305,8 @@ export interface WorldState {
   /** 1 while it rains (fewer witnesses, shorter sight). */
   rain: number;
   obits: Obituary[];
+  /** Guns dropped by the dead, free to pick up. */
+  drops: Drop[];
   verdicts: Verdict[];
   /** Money in and out per family for today and yesterday. */
   ledger: Record<FamId, Ledger[]>;

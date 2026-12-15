@@ -30,6 +30,8 @@ export type Command =
   | { c: 'lieutenant'; units: number[]; leader: number }
   | { c: 'patrol'; units: number[]; pts: { x: number; y: number }[] }
   | { c: 'tail'; units: number[]; target: number }
+  /** Send one gangster to pick up a gun lying in the street. */
+  | { c: 'pickup'; units: number[]; drop: number }
   | { c: 'guard'; units: number[]; x: number; y: number }
   /** Hire a lawyer for a jailed man's trial. */
   | { c: 'lawyer'; unit: number }

@@ -59,6 +59,8 @@ export interface WorldSave {
 }
 
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
+/** How long a dropped gun lies in the street before someone else walks off with it. */
+export const DROP_LIFE = HOUR * 6;
 
 export class World {
   s: WorldState;
@@ -130,7 +132,7 @@ export class World {
       news: [], ads: [], events: [], evId: 1,
       objectives: init.objectives.map((o): Objective => ({ id: o.id, text: o.text, def: o.def, optional: !!o.optional, after: o.after ?? '', done: false, failed: false, progress: '' })),
       script: init.script.map((t) => ({ ...t, fired: false })),
-      flags: {}, nextId: 1, copTimer: 0, result: null, fog: init.fog, timeLimitDay: init.timeLimitDay ?? 0, interrupt: 0, rain: 0, obits: [], verdicts: [], ledger: {},
+      flags: {}, nextId: 1, copTimer: 0, result: null, fog: init.fog, timeLimitDay: init.timeLimitDay ?? 0, interrupt: 0, rain: 0, drops: [], obits: [], verdicts: [], ledger: {},
     };
     for (const b of buildings) this.refreshCandidates(b);
     const human = init.families.find((f) => f.human);
@@ -296,6 +298,7 @@ export class World {
     this.behaviors();
     if (s.tick % 3 === 0) this.followLeaders();
     if (s.tick % 10 === 0) this.trials();
+    if (s.tick % 10 === 0 && s.drops.length) s.drops = s.drops.filter((d) => d.until > s.time);
     for (const u of s.units) if (u.loc === 'street') this.tickUnit(u);
     for (const v of s.vehicles) if (!v.dead) this.tickVehicle(v);
     this.combat();
@@ -653,7 +656,22 @@ export class World {
     if (o.k === 'patrol') return o.pts[o.i % o.pts.length] ?? null;
     if (o.k === 'guard') return { x: o.x, y: o.y };
     if (o.k === 'board') { const v = this.vehicle(o.v); return v ?? null; }
+    if (o.k === 'pickup') { const d = this.s.drops.find((x) => x.id === o.id); return d ? { x: d.x, y: d.y } : null; }
     return null;
+  }
+  /** Swap guns with one lying in the street: the old gun (if any) is left in its place. */
+  pickUp(u: Unit, id: number) {
+    const s = this.s;
+    const d = s.drops.find((x) => x.id === id);
+    if (!d) { this.toast(u.fam, 'Somebody already took that gun.', u); return; }
+    if (dist(u, d) > 1) { this.toast(u.fam, `${u.name} could not reach the gun.`, u); return; }
+    const old = u.weapon;
+    u.weapon = d.weapon;
+    u.mag = WEAPONS[d.weapon].mag;
+    u.reload = 0;
+    if (old !== 'fists') { d.weapon = old; d.until = s.time + DROP_LIFE; }
+    else s.drops = s.drops.filter((x) => x !== d);
+    this.toast(u.fam, `${u.name} picks up the ${WEAPONS[u.weapon].name}${old !== 'fists' ? ` and leaves the ${WEAPONS[old].name}` : ''}.`, u);
   }
   exitBuilding(u: Unit) {
     if (u.loc !== 'inside') return;
@@ -718,6 +736,7 @@ export class World {
     u.moving = !stopToFight && this.step(u, this.speedOf(u));
     if (u.path.length) return;
     if (o.k === 'move') { u.order = { k: 'idle' }; return; }
+    if (o.k === 'pickup') { this.pickUp(u, o.id); u.order = { k: 'idle' }; return; }
     if (o.k === 'retreat') {
       const b = this.s.buildings[o.b];
       if (b && b.owner === u.fam) this.enterBuilding(u, b);
@@ -1360,7 +1379,14 @@ export class World {
     t.loc = 'dead';
     t.hp = 0;
     t.path = [];
-    this.ev({ k: 'death', x: t.x, y: t.y, fam: t.fam, name: t.name, u: t.id } as GameEvent);
+    // the gun falls beside the body; anyone can pick it up for a while
+    let drop: number | undefined;
+    if (t.weapon !== 'fists' && t.loc === 'dead' && this.pf.isWalk(Math.floor(t.x), Math.floor(t.y))) {
+      const d = { id: s.nextId++, x: t.x + 0.35, y: t.y + 0.2, weapon: t.weapon, until: s.time + DROP_LIFE };
+      s.drops.push(d);
+      drop = d.id;
+    }
+    this.ev({ k: 'death', x: t.x, y: t.y, fam: t.fam, name: t.name, u: t.id, drop } as GameEvent);
     if (!t.guard) {
       s.obits.unshift({ day: s.day, name: t.name, fam: t.fam, role: t.cop ? 'Police officer' : t.role, where: this.nearestStreet(t), by: by ? (by.cop ? 'the police' : s.families[by.fam]?.name ?? 'unknown') : 'unknown' });
       if (s.obits.length > 40) s.obits.pop();
@@ -1535,6 +1561,15 @@ export class World {
     if (!f || f.eliminated || s.result) return 'Not possible now.';
     const mine = (ids: number[]) => ids.map((id) => this.unit(id)).filter((u): u is Unit => !!u && u.fam === fam && (u.loc === 'street' || u.loc === 'inside' || u.loc === 'car'));
     switch (cmd.c) {
+      case 'pickup': {
+        const d = s.drops.find((x) => x.id === cmd.drop);
+        if (!d) return 'The gun is gone.';
+        const u = mine(cmd.units).filter((x) => x.loc !== 'car').sort((a, b) => dist(a, d) - dist(b, d))[0];
+        if (!u) return 'Nobody selected.';
+        if (u.loc === 'inside') this.exitBuilding(u);
+        this.order(u, { k: 'pickup', id: d.id });
+        return null;
+      }
       case 'move': {
         const us = mine(cmd.units);
         us.forEach((u, i) => {

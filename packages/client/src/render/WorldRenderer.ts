@@ -2,7 +2,7 @@
 
 import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js';
 import {
-  BTYPES, nightFactor, PathFinder, type Building, type FamId, type GameEvent, type MapData, type Unit, type Vehicle, type ViewState,
+  BTYPES, nightFactor, PathFinder, type Building, type Drop, type FamId, type GameEvent, type MapData, type Unit, type Vehicle, type ViewState,
 } from '@bg/shared';
 import { drawGround, isParkBlock } from './ground';
 import { buildOutskirts, packProp, type Outskirts } from './outskirts';
@@ -19,6 +19,7 @@ export type Hit =
   | { k: 'unit'; u: Unit }
   | { k: 'vehicle'; v: Vehicle }
   | { k: 'building'; b: Building }
+  | { k: 'drop'; d: Drop }
   | { k: 'ground'; x: number; y: number };
 
 interface BSprite { b: Building; art: BuildingArt; spr: Sprite; lit: Sprite; flag: Sprite; burned: Texture | null; dayTex: Texture; depth: number; poly: number[]; fade: number; custom: boolean }
@@ -99,7 +100,9 @@ export class WorldRenderer {
   private units = new Map<number, USprite>();
   private vehicles = new Map<number, VSprite>();
   private civs = new Map<number, USprite | VSprite>();
-  private corpses: { s: Sprite; life: number }[] = [];
+  private corpses: { s: Sprite; life: number; drop?: number }[] = [];
+  /** guns lying in the street, by drop id */
+  private drops = new Map<number, { s: Container; weapon: string }>();
   private tracers: { x0: number; y0: number; x1: number; y1: number; life: number; color: number }[] = [];
   private flashes: { s: Sprite; life: number; max: number }[] = [];
   private sparks: { x: number; y: number; vx: number; vy: number; life: number; max: number; color: number; size: number; grav: number; a?: number }[] = [];
@@ -663,7 +666,7 @@ export class WorldRenderer {
         this.ambient.scare(e.x, e.y);
       } else if (e.k === 'death') {
         visible = seen(e.x, e.y);
-        if (visible && e.u !== undefined) this.addCorpse(e.x, e.y, view.families[e.fam]?.color, this.fallenPic(e.u, e.fam, view));
+        if (visible && e.u !== undefined) this.addCorpse(e.x, e.y, view.families[e.fam]?.color, this.fallenPic(e.u, e.fam, view), e.drop);
       } else if (e.k === 'cash' && e.fam === this.sess.fam && Math.abs(e.amount) >= 10) {
         this.float(e.x, e.y, (e.amount >= 0 ? '+$' : '−$') + Math.abs(e.amount), e.amount >= 0 ? 0x8fe3b8 : 0xff7a6a);
       } else if (e.k === 'capture') {
@@ -799,8 +802,61 @@ export class WorldRenderer {
     this.drawFx(dt, view, nf);
     this.drawBars(view, seen);
     this.updateFloats(dt);
-    for (const c of this.corpses) { c.life -= dt; c.s.alpha = Math.min(1, c.life / 3); c.s.tint = ambient; }
+    this.syncDrops(view, ambient, seen);
+    const lying = new Set(view.drops.map((d) => d.id));
+    for (const c of this.corpses) {
+      // a body stays as long as its gun lies beside it
+      c.life -= dt;
+      if (c.drop !== undefined && lying.has(c.drop)) c.life = Math.max(c.life, 3);
+      c.s.alpha = Math.min(1, c.life / 3); c.s.tint = ambient;
+    }
     this.corpses = this.corpses.filter((c) => { if (c.life <= 0) { c.s.destroy(); return false; } return true; });
+  }
+
+  /** Guns dropped by the dead: a painted gun with a faint gold ring so it reads as something to pick up. */
+  private syncDrops(view: ViewState, ambient: number, seen: (x: number, y: number) => boolean) {
+    const now = new Set<number>();
+    for (const d of view.drops) {
+      if (!seen(d.x, d.y)) continue;
+      now.add(d.id);
+      let ds = this.drops.get(d.id);
+      if (ds && ds.weapon !== d.weapon) { ds.s.destroy({ children: true }); this.drops.delete(d.id); ds = undefined; }
+      if (!ds) {
+        const c = new Container();
+        const ring = new Graphics().ellipse(0, 0, 11, 5.5).stroke({ width: 1.2, color: 0xd8b25a, alpha: 0.85 });
+        ring.label = 'ring';
+        c.addChild(ring);
+        const long = d.weapon === 'shotgun' || d.weapon === 'rifle' || d.weapon === 'tommy';
+        // no painted shotgun (the image service refused it): the rifle looks close enough at this size
+        const pic = (this.pack?.prop('gun-' + d.weapon) ?? (d.weapon === 'shotgun' ? this.pack?.prop('gun-rifle') : null))?.tex ?? null;
+        if (pic) {
+          const s = new Sprite(pic);
+          s.anchor.set(0.5, 0.6);
+          // the pictures are side views: tilt and flatten them so the gun lies along the street
+          const k = (long ? PERSON_H * 0.85 : PERSON_H * 0.5) / pic.width;
+          const flip = d.id % 2 ? -1 : 1;
+          s.scale.set(k * flip, k * 0.6);
+          s.rotation = -0.42 * flip;
+          s.label = 'gun';
+          c.addChild(s);
+        } else {
+          const g = new Graphics().roundRect(long ? -9 : -5, -1.5, long ? 18 : 10, 3, 1).fill(0x2a2622).stroke({ width: 0.8, color: 0x8a7a5a });
+          g.label = 'gun';
+          c.addChild(g);
+        }
+        const p = toScreen(d.x, d.y);
+        c.position.set(p.x, p.y);
+        c.zIndex = d.x + d.y - 0.005;
+        this.objects.addChild(c);
+        ds = { s: c, weapon: d.weapon };
+        this.drops.set(d.id, ds);
+      }
+      const ring = ds.s.getChildByLabel('ring');
+      if (ring) ring.alpha = 0.45 + 0.4 * Math.sin(this.time * 4);
+      const gun = ds.s.getChildByLabel('gun') as Sprite | null;
+      if (gun && 'tint' in gun) gun.tint = ambient;
+    }
+    for (const [id, ds] of this.drops) if (!now.has(id)) { ds.s.destroy({ children: true }); this.drops.delete(id); }
   }
 
   private syncAmbient(dt: number, view: ViewState, ambient: number, seen: (x: number, y: number) => boolean) {
@@ -903,7 +959,7 @@ export class WorldRenderer {
     for (const k of keys) { const p = this.pack.prop('fallen-' + k); if (p) return p.tex; }
     return null;
   }
-  private addCorpse(x: number, y: number, color?: string, pic?: Texture | null) {
+  private addCorpse(x: number, y: number, color?: string, pic?: Texture | null, drop?: number) {
     let s: Sprite;
     if (pic) {
       s = new Sprite(pic);
@@ -923,7 +979,7 @@ export class WorldRenderer {
     s.position.set(p.x, p.y);
     s.zIndex = x + y - 0.01;
     this.objects.addChild(s);
-    this.corpses.push({ s, life: 25 });
+    this.corpses.push({ s, life: 25, drop });
   }
 
   float(x: number, y: number, text: string, color: number) {
@@ -1159,6 +1215,13 @@ export class WorldRenderer {
       if (!vs || !vs.root.visible) continue;
       const d = Math.hypot(p.x - vs.root.x, (p.y - vs.root.y + 6) * 1.4);
       if (d < 26 && d < bestD) { bestD = d; best = { k: 'vehicle', v }; }
+    }
+    if (best) return best;
+    for (const d of view.drops) {
+      const ds = this.drops.get(d.id);
+      if (!ds) continue;
+      const dd = Math.hypot(p.x - ds.s.x, (p.y - ds.s.y) * 1.6);
+      if (dd < 16 && dd < bestD) { bestD = dd; best = { k: 'drop', d }; }
     }
     if (best) return best;
     let bb: BSprite | null = null;

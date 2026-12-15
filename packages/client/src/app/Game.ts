@@ -319,13 +319,13 @@ export class Game {
       return;
     }
     if (this.mode === 'guard') {
-      const t = hit.k === 'building' ? hit.b.door : hit.k === 'unit' ? hit.u : hit.k === 'vehicle' ? hit.v : hit;
+      const t = hit.k === 'building' ? hit.b.door : hit.k === 'unit' ? hit.u : hit.k === 'vehicle' ? hit.v : hit.k === 'drop' ? hit.d : hit;
       this.cmd({ c: 'guard', units: [...this.sel], x: t.x, y: t.y });
       this.setMode('none');
       return;
     }
     if (this.mode === 'patrol') {
-      const t = hit.k === 'building' ? hit.b.door : hit.k === 'unit' ? hit.u : hit.k === 'vehicle' ? hit.v : hit;
+      const t = hit.k === 'building' ? hit.b.door : hit.k === 'unit' ? hit.u : hit.k === 'vehicle' ? hit.v : hit.k === 'drop' ? hit.d : hit;
       this.patrolPts.push({ x: t.x, y: t.y });
       this.renderer.float(t.x, t.y, String(this.patrolPts.length), 0xd8b25a);
       this.setMode('patrol');
@@ -360,6 +360,15 @@ export class Game {
         this.toast(`${u.name} — ${u.cop ? 'Port Halloran Police' : f?.name ?? ''}${u.boss ? ` (${u.role})` : ''} · ${WEAPONS[u.weapon].name}`, false, { x: u.x, y: u.y });
       }
       this.refresh(true);
+      return;
+    }
+    if (hit.k === 'drop') {
+      const gun = WEAPONS[hit.d.weapon].name;
+      const walkers = this.selectedUnits().filter((u) => u.loc !== 'car');
+      if (walkers.length) {
+        const err = this.cmd({ c: 'pickup', units: walkers.map((u) => u.id), drop: hit.d.id });
+        if (!err) this.toast(`Fetching the ${gun}.`);
+      } else this.toast(`A ${gun} lies in the street. Select one of your gangsters and tap it to pick it up.`, false, { x: hit.d.x, y: hit.d.y });
       return;
     }
     if (hit.k === 'vehicle') {
