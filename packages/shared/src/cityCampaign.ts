@@ -93,7 +93,9 @@ export function scheduleAt(nowAbs: number, startHour: number, day: number, hour:
 
 function cityDef(def: ChapterDef, d: ObjDef, sched: (day: number, hour: number) => { day: number; hour: number }): ObjDef {
   const out = { ...d } as ObjDef & { tag?: string };
-  if ('tag' in out && out.tag) out.tag = cityTag(def.id, out.tag);
+  // building tags get their district; people (Petey, Mick, Dot, Victor) keep their own tag, there is only one of each
+  const person = out.k === 'kidnap' || out.k === 'interrogate' || out.k === 'kill' || out.k === 'free';
+  if ('tag' in out && out.tag && !person) out.tag = cityTag(def.id, out.tag);
   if (out.k === 'control') (out as { district?: number }).district = districtOfChapter(def.id);
   if (out.k === 'defend') { const t = sched(out.untilDay, out.untilHour); out.untilDay = t.day; out.untilHour = t.hour; }
   return out;
@@ -133,6 +135,10 @@ export function activateChapter(w: World): ChapterDef {
       f.statLo = fs.statLo; f.statHi = fs.statHi;
       f.money = Math.max(f.money, Math.round(fs.money * D.aiMoney));
       if (fs.edge) f.edge = true; else f.edge = !w.hqOf(f.id);
+      // men left over from an earlier chapter go back to their bosses: a chapter starts with the strength it was made for
+      const keep = Math.ceil(f.cap / 2);
+      const left = s.units.filter((u) => u.fam === f.id && w.active(u) && !u.boss && !u.tag && !u.guard);
+      for (const u of left.slice(keep)) w.removeUnit(u);
     }
     for (const n of def.npcs) {
       w.spawnNpc({ ...n, at: cityTag(def.id, n.at), route: n.route ? { ...n.route, tags: n.route.tags.map((t) => cityTag(def.id, t)), night: n.route.night ? cityTag(def.id, n.route.night) : undefined } : undefined });
@@ -330,7 +336,7 @@ export function migrateV1(old: CampaignSave, seed = old.seed): { world: World; n
   s.objectives = []; s.script = [];
   c.stats = { ...(old.stats ?? { days: 0, kills: 0, lost: 0, earned: 0 }) };
   c.base = snapshot(w);
-  if (done.length) notes.push(`Chapters ${done.map((d) => d.num).join(', ')} are marked as done and their districts are open. The old save did not record who owns which building there, so those buildings start as the chapters described them.`);
+  if (done.length) notes.push(`${done.length === 1 ? 'Chapter' : 'Chapters'} ${done.map((d) => d.num).join(', ')} ${done.length === 1 ? 'is' : 'are'} marked as done and ${done.length === 1 ? 'its district is' : 'their districts are'} open. The old save did not record who owns which building there, so those buildings start as the chapters described them.`);
   notes.push('A chapter that was in progress in the old save starts again from its beginning.');
   void HOUR; void VEHICLES;
   return { world: w, notes };

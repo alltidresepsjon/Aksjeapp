@@ -21,6 +21,7 @@ import type { Command } from './commands';
 import { genAd, grantXp, makeUnit, soldierInit, spendSkillPoint, type UnitInit } from './units';
 import { runAi, type AiMemory } from './ai';
 import { checkObjectives, runScript } from './objectives';
+import { districtOfChapter } from '../data/city';
 import { CHAPTERS, type ChapterObjective, type FamilySetup, type NpcSetup } from '../data/chapters';
 
 export interface WorldInit {
@@ -211,7 +212,10 @@ export class World {
     if (!c || c.phase !== 'mission' || this.s.result) return 0;
     const def = CHAPTERS[c.chapter];
     if (!def || c.advanced.includes(def.id)) return 0;
-    if (this.s.families.P.money >= 250) return 0;
+    // broke, or short of the car the chapter's goals cannot be done without
+    const needCar = this.s.objectives.some((o) => !o.done && (o.def.k === 'car' || o.def.k === 'kidnap')) &&
+      !this.s.vehicles.some((v) => !v.dead && v.fam === 'P' && v.model !== 'truck');
+    if (this.s.families.P.money >= (needCar ? VEHICLES.sedan.price : 250)) return 0;
     return Math.max(0, Math.min(def.reward, 600) - c.advance);
   }
   byTag(tag: string): Building[] {
@@ -232,6 +236,8 @@ export class World {
     const o = this.s.open ?? -1;
     return o === -1 || b.district === undefined || b.district < 0 || ((o >> b.district) & 1) === 1;
   }
+  /** In the city: the district the current chapter is about (-1 on a single map). Rivals do their business there. */
+  focusDistrict(): number { return this.map.districts.length && this.s.chapter ? districtOfChapter(this.s.chapter) : -1; }
   districtOpen(d: number): boolean { const o = this.s.open ?? -1; return o === -1 || d < 0 || ((o >> d) & 1) === 1; }
   /** A family that is on the board (not knocked out, not waiting for its chapter). */
   famLive(f: Family | undefined): boolean { return !!f && !f.eliminated && !f.dormant; }

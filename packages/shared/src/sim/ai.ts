@@ -34,6 +34,8 @@ export function runAi(w: World, f: Family) {
   const free = mine.filter((u) => !u.behavior && !(u.boss && u.tag));
   // only what stands in the open part of the city counts: locked districts are asleep
   const own = s.buildings.filter((b) => b.owner === f.id && w.isOpenB(b));
+  const focus = w.focusDistrict();
+  const greedy = focus < 0 || own.filter((b) => b.district === focus).length < f.cap + 3;
 
   // remember who hurt us last
   for (const e of s.events.slice(-80)) if (e.k === 'capture' && e.prev === f.id && e.fam !== f.id) mem.revenge = e.fam;
@@ -52,7 +54,7 @@ export function runAi(w: World, f: Family) {
     f.money -= HIRE_COST;
     // a besieged headquarters cannot take in recruits: they come in from the edge of town
     const besieged = hq && Object.keys(s.flags).some((k) => k.startsWith('work:' + hq.id + ':') && !k.endsWith(':' + f.id) && s.time - (s.flags[k] as number) < 3);
-    const at = hq && !besieged ? hq.door : w.edgePoint(w.rng.pick(['N', 'E'] as const));
+    const at = hq && !besieged && w.isOpenB(hq) ? hq.door : focus >= 0 && own.some((b) => b.district === focus) ? w.rng.pick(own.filter((b) => b.district === focus)).door : w.edgePoint(w.rng.pick(['N', 'E'] as const));
     const u = w.addUnit(soldierInit(w.rng, f.id, f.statLo, f.statHi, s.day >= 4 && w.rng.chance(0.25) ? 'tommy' : undefined), w.jitter(at));
     u.stance = 'defensive';
     free.push(u);
@@ -136,7 +138,7 @@ export function runAi(w: World, f: Family) {
     const size = 2 + (s.day >= 2 ? 1 : 0) + (f.cap >= 10 ? 1 : 0);
     if (pool.length >= size && w.rng.chance(Math.min(0.9, f.aggression * 1.6))) {
       const c = centroid(pool.map((u) => w.pos(u)));
-      const target = pickTarget(w, f, c, pool.length, mem.revenge);
+      const target = pickTarget(w, f, c, pool.length, mem.revenge, greedy);
       if (target) {
         const members = pool.sort((a, b) => dist(w.pos(a), target.door) - dist(w.pos(b), target.door)).slice(0, size + 1);
         mem.squad = members.map((u) => u.id);
@@ -155,9 +157,9 @@ export function runAi(w: World, f: Family) {
   const collecting = free.some((u) => u.order.k === 'goto' && u.order.act === 'extort' && !mem!.squad.includes(u.id));
   if (isOpen(s.hour) && !collecting && w.rng.chance(0.05 + f.aggression * 0.15)) {
     const loner = available().find((u) => u.order.k === 'idle' && u.loc === 'street' && u.stats.charm >= 2 && !mem!.squad.includes(u.id));
-    const home = hq ? hq.door : own[0]?.door;
+    const home = hq && w.isOpenB(hq) ? hq.door : (own.find((b) => focus >= 0 && b.district === focus) ?? own[0])?.door;
     if (loner && home) {
-      const n = s.buildings.filter((b) => !b.owner && !b.burned && BTYPES[b.type].business && b.type !== 'hq' && w.isOpenB(b) && dist(b.door, home) < 16)
+      const n = !greedy ? undefined : s.buildings.filter((b) => !b.owner && !b.burned && BTYPES[b.type].business && b.type !== 'hq' && w.isOpenB(b) && (focus < 0 || b.district === focus) && dist(b.door, home) < 16)
         .sort((a, b) => dist(a.door, loner) - dist(b.door, loner))[0];
       if (n) w.order(loner, { k: 'goto', b: n.id, act: 'extort' });
     }
@@ -165,7 +167,8 @@ export function runAi(w: World, f: Family) {
   // idle units drift home
   for (const u of free) {
     if (u.loc === 'street' && u.order.k === 'idle' && u.target < 0 && !busy.has(u.id) && !mem.squad.includes(u.id) && w.rng.chance(0.08)) {
-      const b = own.length ? w.rng.pick(own) : null;
+      const home = focus >= 0 ? own.filter((x) => x.district === focus) : own;
+      const b = home.length ? w.rng.pick(home) : own.length ? w.rng.pick(own) : null;
       if (b) w.order(u, { k: 'move', x: b.door.x + w.rng.range(-1, 1), y: b.door.y + w.rng.range(-0.5, 0.5) });
     }
     // idle men only shoot back; squads and defenders are switched to Attack when sent
@@ -178,11 +181,16 @@ function centroid(ps: Pt[]): Pt {
   return { x: ps.reduce((a, p) => a + p.x, 0) / n, y: ps.reduce((a, p) => a + p.y, 0) / n };
 }
 
-function pickTarget(w: World, f: Family, from: Pt, strength: number, revenge: FamId): Building | null {
+function pickTarget(w: World, f: Family, from: Pt, strength: number, revenge: FamId, greedy = true): Building | null {
   const s = w.s;
   let best: Building | null = null, bestScore = -1e9;
+  const focus = w.focusDistrict();
+  // the player's businesses in other districts are only raided when they are close to where the rivals stand
+  const near = (b: Building) => dist(b.door, from) < 14;
   for (const b of s.buildings) {
     if (b.owner === f.id || b.burned || !w.isOpenB(b)) continue;
+    if (!greedy && !b.owner) continue;
+    if (focus >= 0 && b.district !== focus && !(b.owner && b.owner === revenge && near(b))) continue;
     const def = BTYPES[b.type];
     if (!def.business) continue;
     const owner = b.owner ? s.families[b.owner] : null;

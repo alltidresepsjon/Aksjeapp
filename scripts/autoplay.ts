@@ -6,7 +6,7 @@
 //   npm run autoplay -- --tries 3    attempts per chapter before giving up (default 2)
 
 import {
-  BTYPES, CHAPTERS, DIFFICULTY, VEHICLES, buildChapterWorld, finishChapter, newCampaign, hireFromAd, isOpen,
+  BTYPES, CHAPTERS, DIFFICULTY, VEHICLES, buildChapterWorld, newCity, activateChapter, settleChapter, toSafehouse, toBriefing, citySave, loadCity, finishChapter, newCampaign, hireFromAd, isOpen,
   type Building, type CampaignSave, type ChapterDef, type Command, type Difficulty, type Unit, type World,
 } from '../packages/shared/src/index';
 
@@ -35,6 +35,7 @@ class Bot {
     const e = this.w.command(P, c);
     const d = before - this.s.families[P].money;
     if (d) this.spend.set(c.c, (this.spend.get(c.c) ?? 0) + d);
+    if (e && process.env.DBG && e.includes('not open')) console.log('LOCKED', JSON.stringify(c), (c as { b?: number }).b !== undefined ? this.s.buildings[(c as { b: number }).b].tag + ' d' + this.s.buildings[(c as { b: number }).b].district : '');
     if (e) { const k = `${c.c}: ${e}`; this.errors.set(k, (this.errors.get(k) ?? 0) + 1); }
     return !e;
   }
@@ -42,7 +43,10 @@ class Bot {
   get s() { return this.w.s; }
   /** A cash goal is open: only spend what is needed. */
   get saving() { return this.s.objectives.some((o) => !o.done && o.def.k === 'cash'); }
-  get reserve() { return this.saving ? (this.s.flags.startMoney ?? 0) + 2500 : 0; }
+  get reserve() {
+    const needCar = this.s.objectives.some((o) => !o.done && (o.def.k === 'car' || o.def.k === 'kidnap')) && !this.s.vehicles.some((v) => !v.dead && v.fam === P && v.model !== 'truck');
+    return (this.saving ? (this.s.flags.startMoney ?? 0) + 2500 : 0) + (needCar ? 650 : 0);
+  }
   get fam() { return this.s.families[P]; }
   get hq() { return this.w.hqOf(P); }
   crew(): Unit[] {
@@ -58,7 +62,7 @@ class Bot {
     if (this.wanted.get(u.id) === key && u.order.k !== 'idle') return;
     if (this.cmd(c)) this.wanted.set(u.id, key);
   }
-  businessFree(b: Building) { return !b.owner && !b.burned && BTYPES[b.type].business && b.type !== 'hq'; }
+  businessFree(b: Building) { return !b.owner && !b.burned && BTYPES[b.type].business && b.type !== 'hq' && this.w.isOpenB(b); }
 
   think() {
     const w = this.w, s = this.s;
@@ -74,6 +78,7 @@ class Bot {
     const busy = new Set<number>();
     const goals = s.objectives.filter((o) => !o.done && !o.failed && !o.optional && (!o.after || s.objectives.find((x) => x.id === o.after)?.done));
 
+    if (w.advanceOffer() > 0) this.cmd({ c: 'advance' });
     // keep a car around when a goal needs one
     for (const o of goals) {
       if (o.def.k === 'car' || o.def.k === 'kidnap') this.ensureCar();
@@ -227,7 +232,7 @@ class Bot {
       const b = targets[i++ % Math.max(1, Math.min(targets.length, 2))];
       if (!b) {
         // nothing left to extort: hit the weakest rival business
-        const r = s.buildings.filter((x) => x.owner && x.owner !== P && BTYPES[x.type].business && x.type !== 'hq' && !x.burned)
+        const r = s.buildings.filter((x) => x.owner && x.owner !== P && this.w.isOpenB(x) && BTYPES[x.type].business && x.type !== 'hq' && !x.burned)
           .sort((a, c) => dist(a.door, home) - dist(c.door, home))[0];
         const held = r ? this.s.units.filter((x) => x.fam === r.owner && x.loc === 'inside' && x.bld === r.id).length : 0;
         if (r && free.filter((u) => u.hp > u.maxHp * 0.7).length >= Math.max(4, held * 2 + 2)) this.assault(free, r);
@@ -247,7 +252,7 @@ class Bot {
   ensureCar() {
     const s = this.s;
     if (s.vehicles.some((v) => !v.dead && v.fam === P && v.model !== 'truck')) return;
-    const g = s.buildings.filter((b) => b.type === 'garage' && (!b.owner || b.owner === P)).sort((a, b) => dist(a.door, this.hq!.door) - dist(b.door, this.hq!.door))[0];
+    const g = s.buildings.filter((b) => b.type === 'garage' && (!b.owner || b.owner === P) && this.w.isOpenB(b)).sort((a, b) => dist(a.door, this.hq!.door) - dist(b.door, this.hq!.door))[0];
     if (g) this.cmd({ c: 'buyCar', b: g.id, model: 'sedan' });
   }
 
@@ -309,7 +314,7 @@ class Bot {
       const matters = u.hero || !!u.tag || this.needSpec().includes(u.spec);
       if (this.fam.money >= cost + (matters ? 150 : 1200 + this.reserve)) { this.cmd({ c: 'bail', unit: u.id }); continue; }
       // a judge sets everyone free
-      const court = s.buildings.find((b) => b.type === 'courthouse');
+      const court = s.buildings.find((b) => b.type === 'courthouse' && this.w.isOpenB(b));
       const crew = this.crew();
       if (court && crew[0] && this.fam.money >= this.w.bribeCost(court, crew[0]) + 100 && isOpen(s.hour)) {
         this.give(crew[0], 'bribe' + court.id, { c: 'act', units: [crew[0].id], b: court.id, act: 'bribe' });
@@ -387,7 +392,7 @@ class Bot {
     busy.add(driver.id);
     if (truck.route) return;
     const still = s.buildings.find((b) => b.owner === P && b.racket === 'still');
-    const pier = s.buildings.filter((b) => b.type === 'pier' && (!b.owner || b.owner === P)).sort((a, b) => dist(a.door, speak.door) - dist(b.door, speak.door))[0];
+    const pier = s.buildings.filter((b) => b.type === 'pier' && this.w.isOpenB(b) && (!b.owner || b.owner === P)).sort((a, b) => dist(a.door, speak.door) - dist(b.door, speak.door))[0];
     const from = pier && this.fam.money > 400 ? pier : still;
     if (from) this.cmd({ c: 'route', v: truck.id, from: from.id, to: speak.id });
   }
@@ -419,7 +424,11 @@ class Bot {
 
 function playChapter(def: ChapterDef, save: CampaignSave, seed: number): { a: Attempt; w: World } {
   const crewIds = pickCrew(save, def.slots);
-  const w = buildChapterWorld(def, save, crewIds, seed);
+  return playWorld(def, buildChapterWorld(def, save, crewIds, seed), seed);
+}
+
+function playWorld(def: ChapterDef, w: World, seed: number): { a: Attempt; w: World } {
+  const day0 = w.s.day;
   const bot = new Bot(w);
   (w as unknown as { wanted: Map<number, string> }).wanted = bot.wanted;
   const books: Record<string, number> = {};
@@ -428,7 +437,7 @@ function playChapter(def: ChapterDef, save: CampaignSave, seed: number): { a: At
   w.book = (f, k, amount, what) => { if (f === P) { books[k] = (books[k] ?? 0) + amount; if (k === 'income') { const b = w.s.buildings.find((x) => x.name === what); const key = b ? (b.racket ?? b.type) : String(what); byWhat[key] = (byWhat[key] ?? 0) + amount; } } book(f, k, amount, what); };
   if (TRACE_FINE) { const k = w.kill.bind(w); w.kill = (t, by) => { if (t.tag || t.fam === P) console.log(`   d${w.s.day} ${w.s.hour.toFixed(1)} ` + `   KILL ${t.name} [${t.order.k}${(t.order as { act?: string }).act ?? ''} ${w.wanted?.get?.(t.id) ?? ''}] at ${w.nearestStreet(t)} by ${by ? `${by.name} (${by.fam}) order ${by.order.k} loc ${by.loc}` : 'nobody'}`); k(t, by); }; }
   const startCrew = w.s.units.filter((u) => u.fam === P).length;
-  while (!w.s.result && w.s.day <= MAX_DAYS) {
+  while (!w.s.result && w.s.day - day0 < MAX_DAYS) {
     if (w.s.tick % 10 === 0) bot.think();
     if (TRACE_FINE) { const r = w.s.units.find((u) => u.tag === 'runner'); if (r && (r as { _l?: string })._l !== r.loc + r.heldBy) { console.log(`   runner -> ${r.loc} held:${r.heldBy} hp ${Math.round(r.hp)} t${w.s.tick} killed:${w.s.flags['killed:runner'] ?? 0}`); (r as { _l?: string })._l = r.loc + r.heldBy; } }
     if (TRACE && w.s.tick % (TRACE_FINE ? 20 : 100) === 0) {
@@ -490,6 +499,38 @@ function runCampaign(diff: Difficulty, tries: number, seed0: number) {
   return { save, log };
 }
 
+/** The whole campaign in one persistent city, the way a player plays it now: a lost chapter goes back to its checkpoint. */
+function runCity(diff: Difficulty, tries: number, seed0: number) {
+  let w: World = newCity(seed0, diff);
+  const log: Attempt[] = [];
+  let done = 0;
+  for (const def of CHAPTERS) {
+    toBriefing(w);
+    // between chapters: spend skill points and hire a specialist when the chapter wants one
+    for (const u of w.s.units.filter((x) => x.fam === P && x.loc !== 'dead')) while (u.sp > 0) { const k = u.stats.aim <= u.stats.muscle ? 'aim' : 'muscle'; if (w.command(P, { c: 'skill', unit: u.id, stat: k })) break; }
+    const want = ['c5', 'c6'].includes(def.id) ? 'safecracker' : def.objectives.some((o) => o.def.k === 'destroy') ? 'arsonist' : '';
+    for (const ad of [...w.s.ads].sort((a, b) => (b.spec === want ? 1 : 0) - (a.spec === want ? 1 : 0))) {
+      const crew = w.s.units.filter((u) => u.fam === P && u.loc !== 'dead').length;
+      const have = w.s.units.some((u) => u.fam === P && u.loc !== 'dead' && u.spec === want);
+      if (crew >= def.slots + 1 && !(want && ad.spec === want && !have)) continue;
+      const carGoal = def.objectives.some((o) => o.def.k === 'car' || o.def.k === 'kidnap') && !w.s.vehicles.some((v) => !v.dead && v.fam === P && v.model !== 'truck');
+      if (w.s.families[P].money - ad.fee < (carGoal ? 1000 : 400)) continue;
+      w.command(P, { c: 'hire', ad: ad.id });
+    }
+    activateChapter(w);
+    const cp = JSON.stringify(citySave(w));
+    let won = false;
+    for (let t = 0; t < tries && !won; t++) {
+      if (t > 0) { w = loadCity(JSON.parse(cp)); (w as unknown as { rng: { s: number } }).rng.s = (seed0 * 7919 + t * 104729) >>> 0; }
+      const { a } = playWorld(def, w, seed0 * 31 + def.num * 1000 + t);
+      log.push(a);
+      if (a.result === 'won') { settleChapter(w); toSafehouse(w); won = true; done++; }
+    }
+    if (!won) break;
+  }
+  return { done, log, w };
+}
+
 /** A save as a player who got this far might have it: a full crew of the right level and the chapter's minimum cash. */
 function synthSave(diff: Difficulty, def: ChapterDef, seed: number): CampaignSave {
   const save = newCampaign(seed, diff);
@@ -538,6 +579,17 @@ for (const diff of diffs) {
       line.push(`${def.id} ${won}/${tries}${days.length ? ` (day ${Math.min(...days)}–${Math.max(...days)})` : ''}`);
     }
     summary.push(`${diff}: ` + line.join(', '));
+    continue;
+  }
+  if (args.includes('--city')) {
+    const { done, log, w } = runCity(diff, tries, 7);
+    console.log(`\n=== ${diff.toUpperCase()} (one city) ===`);
+    for (const a of log) {
+      console.log(`\n${a.chapter}: ${a.result.toUpperCase()} on day ${a.day} ${String(a.hour).padStart(2, '0')}:00, money $${a.money}, ${a.dead}/${a.crew} dead, owns ${a.owned}${a.text ? ` — ${a.text}` : ''}`);
+      for (const o of a.objectives) console.log('   ' + o);
+      if (a.result !== 'won') console.log(`   money: start $${a.money0}, ${a.flow}\n   refused: ` + a.errors.map(([e, n]) => `${e} (${n}×)`).join('; '));
+    }
+    summary.push(`${diff} (city): ${done}/${CHAPTERS.length} chapters` + (done < CHAPTERS.length ? `, stuck on ${CHAPTERS[done].id} ${CHAPTERS[done].title}` : `, campaign finished, save ${(JSON.stringify(citySave(w)).length / 1024).toFixed(0)} KB`));
     continue;
   }
   const { save, log } = runCampaign(diff, tries, 7);

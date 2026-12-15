@@ -176,4 +176,17 @@ describe('one Port Halloran', () => {
       expect(w.pf.find(bakery(w).door, hq.door).length).toBe(0);
     }
   });
+  it('points every goal of every chapter at something that is really there', () => {
+    const w = newCity(4);
+    for (let i = 0; i < CHAPTERS.length; i++) {
+      if (i) next(w); else activateChapter(w);
+      for (const o of w.s.objectives) {
+        const d = o.def as { k: string; tag?: string };
+        if (!d.tag) continue;
+        if (['kidnap', 'interrogate', 'kill', 'free'].includes(d.k)) expect(w.s.units.some((u) => u.tag === d.tag), `${o.id} ${d.tag}`).toBe(true);
+        else expect(w.byTag(d.tag).length, `${o.id} ${d.tag}`).toBeGreaterThan(0);
+      }
+      winChapter(w);
+    }
+  });
 });
