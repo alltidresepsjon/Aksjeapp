@@ -12,6 +12,8 @@ export interface ArtPack {
    * (walking away); eighteen when aim sheets follow: five front then five back, one per gun in AIM_ORDER.
    */
   person(keys: string[], seed: number): Texture[] | null;
+  /** Which figure person() picks for these keys and seed, e.g. "corrado-3" (to find the same person lying dead). */
+  personName(keys: string[], seed: number): string | null;
   car(model: string, view: 'front' | 'rear' | 'down' | 'up' | 'side'): Texture | null;
   ui(name: string): string | null;
   icon(name: string): string | null;
@@ -102,6 +104,15 @@ async function load(): Promise<ArtPack> {
         const a = e?.aim ? framesOf(e.aim) : null, ab = e?.aimBack ? framesOf(e.aimBack) : null;
         if (a && a.length >= 5) return [...f.slice(0, 4), ...b.slice(0, 4), ...a.slice(0, 5), ...(ab && ab.length >= 5 ? ab : a).slice(0, 5)];
         return [...f.slice(0, 4), ...b.slice(0, 4)];
+      }
+      return null;
+    },
+    personName: (keys, seed) => {
+      for (const k of keys) {
+        const group = m?.people;
+        if (!group) return null;
+        const names = Object.keys(group).filter((x) => x === k || x.startsWith(k + '-')).sort();
+        if (names.length && framesOf(group[names[seed % names.length]])) return names[seed % names.length];
       }
       return null;
     },

@@ -423,14 +423,25 @@ export class WorldRenderer {
   /** Imported character art for a unit, if the art pack has some. */
   private packPerson(u: Unit, view: ViewState): Texture[] | null {
     if (!this.pack || this.pack.empty) return null;
+    const keys = this.personKeys(u, view);
+    const f = this.pack.person(keys, u.id);
+    if (f && !this.fallenWho.has(u.id)) this.fallenWho.set(u.id, this.pack.personName(keys, u.id) ?? '');
+    return f;
+  }
+  private personKeys(u: Unit, view: ViewState): string[] {
     const fam = u.cop ? 'police' : (view.families[u.fam]?.short ?? '').toLowerCase();
     const keys: string[] = [];
     if (u.hero && view.mode === 'campaign') keys.push('nico');
     if (u.boss && u.tag) keys.push(u.tag);
     if (u.boss) keys.push(fam + '-boss');
     keys.push(fam);
-    return this.pack.person(keys, u.id);
+    return keys;
   }
+  private personName(u: Unit, view: ViewState): string | null {
+    return this.pack && !this.pack.empty ? this.pack.personName(this.personKeys(u, view), u.id) : null;
+  }
+  /** which figure each person was drawn with, so the body on the ground is the same person */
+  private fallenWho = new Map<number, string>();
 
   // ---------- buildings ----------
   private ensureBuildings(view: ViewState) {
@@ -956,6 +967,10 @@ export class WorldRenderer {
   private fallenPic(id: number, fam: string, view: ViewState): Texture | null {
     if (!this.pack || this.pack.empty) return null;
     const u = view.units.find((x) => x.id === id);
+    // the same person who was standing there: each figure has its own picture lying down,
+    // the family's picture is the fallback (it shows that family's first figure)
+    const who = this.fallenWho.get(id) || (u ? this.personName(u, view) : null);
+    if (who) for (const k of [who, who.replace(/-\d+$/, '')]) { const p = this.pack.prop('fallen-' + k); if (p) return p.tex; }
     const keys = [u?.cop ? 'police' : (view.families[fam]?.short ?? '').toLowerCase()];
     // the player's family may have been renamed: it still wears the Corrado look
     if (fam === this.sess.fam || fam === 'P') keys.push('corrado');
