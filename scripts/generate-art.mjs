@@ -31,7 +31,7 @@ const texturePrefix = quote(/hver teksturprompt:\n> \*(.+?)\*/);
 const iconPrefix = quote(/Felles setning til alle ikonene:\n> \*(.+?)\*/);
 const portraitPrefix = quote(/Felles setning:\n> \*(.+?)\*/);
 // menu pictures and portraits: the painting style without the sprite camera rules
-const paintStyle = `${style.split('CAMERA')[0].trim()}\n\nThis picture is a painting for the game's menus, not a game sprite: ignore any isometric camera rules and use a cinematic painted composition.`;
+const paintStyle = `${style.split('CAMERA')[0].trim()}\n\nThis picture is a painting for the game's menus, not a game sprite: ignore any isometric camera rules and use a cinematic painted composition. Do not paint any readable words, names or numbers on signs, windows or newspapers (blank or illegible signage only).`;
 // every table row of the form | `file.png` | prompt |
 const prompts = new Map();
 // (ui rows have an extra format column first: | `ui-x.png` | 16:9 | prompt |)

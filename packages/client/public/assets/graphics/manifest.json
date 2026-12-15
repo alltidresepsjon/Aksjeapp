@@ -484,8 +484,360 @@
       "h": 199
     }
   },
-  "ui": {},
-  "icons": {},
+  "ui": {
+    "portrait-crew-1": {
+      "file": "ui/portrait-crew-1.png",
+      "w": 256,
+      "h": 256
+    },
+    "portrait-crew-2": {
+      "file": "ui/portrait-crew-2.png",
+      "w": 256,
+      "h": 256
+    },
+    "portrait-crew-3": {
+      "file": "ui/portrait-crew-3.png",
+      "w": 256,
+      "h": 256
+    },
+    "portrait-crew-4": {
+      "file": "ui/portrait-crew-4.png",
+      "w": 256,
+      "h": 256
+    },
+    "portrait-crew-5": {
+      "file": "ui/portrait-crew-5.png",
+      "w": 256,
+      "h": 256
+    },
+    "portrait-crew-6": {
+      "file": "ui/portrait-crew-6.png",
+      "w": 256,
+      "h": 256
+    },
+    "portrait-dot": {
+      "file": "ui/portrait-dot.png",
+      "w": 256,
+      "h": 256
+    },
+    "portrait-lou": {
+      "file": "ui/portrait-lou.png",
+      "w": 256,
+      "h": 256
+    },
+    "portrait-mick": {
+      "file": "ui/portrait-mick.png",
+      "w": 256,
+      "h": 256
+    },
+    "portrait-nico": {
+      "file": "ui/portrait-nico.png",
+      "w": 256,
+      "h": 256
+    },
+    "portrait-rosie": {
+      "file": "ui/portrait-rosie.png",
+      "w": 256,
+      "h": 256
+    },
+    "portrait-runner": {
+      "file": "ui/portrait-runner.png",
+      "w": 256,
+      "h": 256
+    },
+    "portrait-seamus": {
+      "file": "ui/portrait-seamus.png",
+      "w": 256,
+      "h": 256
+    },
+    "portrait-victor": {
+      "file": "ui/portrait-victor.png",
+      "w": 256,
+      "h": 256
+    },
+    "briefing-c1": {
+      "file": "ui/ui-briefing-c1.png",
+      "w": 1200,
+      "h": 800
+    },
+    "briefing-c2": {
+      "file": "ui/ui-briefing-c2.png",
+      "w": 1200,
+      "h": 800
+    },
+    "briefing-c3": {
+      "file": "ui/ui-briefing-c3.png",
+      "w": 1200,
+      "h": 800
+    },
+    "briefing-c4": {
+      "file": "ui/ui-briefing-c4.png",
+      "w": 1200,
+      "h": 800
+    },
+    "briefing-c5": {
+      "file": "ui/ui-briefing-c5.png",
+      "w": 1200,
+      "h": 800
+    },
+    "briefing-c6": {
+      "file": "ui/ui-briefing-c6.png",
+      "w": 1200,
+      "h": 800
+    },
+    "briefing-c7": {
+      "file": "ui/ui-briefing-c7.png",
+      "w": 1200,
+      "h": 800
+    },
+    "lobby": {
+      "file": "ui/ui-lobby.png",
+      "w": 1600,
+      "h": 1067
+    },
+    "logo": {
+      "file": "ui/ui-logo.png",
+      "w": 1200,
+      "h": 807
+    },
+    "lose": {
+      "file": "ui/ui-lose.png",
+      "w": 1600,
+      "h": 1067
+    },
+    "safehouse": {
+      "file": "ui/ui-safehouse.png",
+      "w": 1600,
+      "h": 1067
+    },
+    "title": {
+      "file": "ui/ui-title.png",
+      "w": 1600,
+      "h": 1067
+    },
+    "tommaso": {
+      "file": "ui/ui-tommaso.png",
+      "w": 256,
+      "h": 256
+    },
+    "win": {
+      "file": "ui/ui-win.png",
+      "w": 1600,
+      "h": 1067
+    }
+  },
+  "icons": {
+    "aggressive": {
+      "file": "icons/icon-aggressive.png",
+      "w": 128,
+      "h": 78
+    },
+    "all": {
+      "file": "icons/icon-all.png",
+      "w": 128,
+      "h": 60
+    },
+    "arm": {
+      "file": "icons/icon-arm.png",
+      "w": 128,
+      "h": 93
+    },
+    "bail": {
+      "file": "icons/icon-bail.png",
+      "w": 128,
+      "h": 111
+    },
+    "box": {
+      "file": "icons/icon-box.png",
+      "w": 128,
+      "h": 127
+    },
+    "bribe": {
+      "file": "icons/icon-bribe.png",
+      "w": 128,
+      "h": 124
+    },
+    "buy": {
+      "file": "icons/icon-buy.png",
+      "w": 128,
+      "h": 152
+    },
+    "car": {
+      "file": "icons/icon-car.png",
+      "w": 128,
+      "h": 60
+    },
+    "cards": {
+      "file": "icons/icon-cards.png",
+      "w": 128,
+      "h": 122
+    },
+    "cargo": {
+      "file": "icons/icon-cargo.png",
+      "w": 128,
+      "h": 127
+    },
+    "clear": {
+      "file": "icons/icon-clear.png",
+      "w": 128,
+      "h": 105
+    },
+    "close": {
+      "file": "icons/icon-close.png",
+      "w": 128,
+      "h": 178
+    },
+    "crack": {
+      "file": "icons/icon-crack.png",
+      "w": 128,
+      "h": 156
+    },
+    "crew": {
+      "file": "icons/icon-crew.png",
+      "w": 128,
+      "h": 125
+    },
+    "defensive": {
+      "file": "icons/icon-defensive.png",
+      "w": 128,
+      "h": 173
+    },
+    "donate": {
+      "file": "icons/icon-donate.png",
+      "w": 128,
+      "h": 92
+    },
+    "driveby": {
+      "file": "icons/icon-driveby.png",
+      "w": 128,
+      "h": 135
+    },
+    "enter": {
+      "file": "icons/icon-enter.png",
+      "w": 128,
+      "h": 204
+    },
+    "exit": {
+      "file": "icons/icon-exit.png",
+      "w": 128,
+      "h": 207
+    },
+    "extort": {
+      "file": "icons/icon-extort.png",
+      "w": 128,
+      "h": 125
+    },
+    "fire": {
+      "file": "icons/icon-fire.png",
+      "w": 128,
+      "h": 201
+    },
+    "flee": {
+      "file": "icons/icon-flee.png",
+      "w": 128,
+      "h": 100
+    },
+    "goals": {
+      "file": "icons/icon-goals.png",
+      "w": 128,
+      "h": 152
+    },
+    "guard": {
+      "file": "icons/icon-guard.png",
+      "w": 128,
+      "h": 167
+    },
+    "hero": {
+      "file": "icons/icon-hero.png",
+      "w": 128,
+      "h": 103
+    },
+    "hire": {
+      "file": "icons/icon-hire.png",
+      "w": 128,
+      "h": 132
+    },
+    "hostage": {
+      "file": "icons/icon-hostage.png",
+      "w": 128,
+      "h": 109
+    },
+    "kidnap": {
+      "file": "icons/icon-kidnap.png",
+      "w": 128,
+      "h": 155
+    },
+    "manager": {
+      "file": "icons/icon-manager.png",
+      "w": 128,
+      "h": 137
+    },
+    "multi": {
+      "file": "icons/icon-multi.png",
+      "w": 128,
+      "h": 111
+    },
+    "paper": {
+      "file": "icons/icon-paper.png",
+      "w": 128,
+      "h": 106
+    },
+    "passive": {
+      "file": "icons/icon-passive.png",
+      "w": 128,
+      "h": 167
+    },
+    "pause": {
+      "file": "icons/icon-pause.png",
+      "w": 128,
+      "h": 175
+    },
+    "racket": {
+      "file": "icons/icon-racket.png",
+      "w": 128,
+      "h": 163
+    },
+    "route": {
+      "file": "icons/icon-route.png",
+      "w": 128,
+      "h": 108
+    },
+    "skip": {
+      "file": "icons/icon-skip.png",
+      "w": 128,
+      "h": 230
+    },
+    "spring": {
+      "file": "icons/icon-spring.png",
+      "w": 128,
+      "h": 153
+    },
+    "takeover": {
+      "file": "icons/icon-takeover.png",
+      "w": 128,
+      "h": 128
+    },
+    "torch": {
+      "file": "icons/icon-torch.png",
+      "w": 128,
+      "h": 135
+    },
+    "walk": {
+      "file": "icons/icon-walk.png",
+      "w": 128,
+      "h": 245
+    },
+    "zoom-in": {
+      "file": "icons/icon-zoom-in.png",
+      "w": 128,
+      "h": 148
+    },
+    "zoom-out": {
+      "file": "icons/icon-zoom-out.png",
+      "w": 128,
+      "h": 127
+    }
+  },
   "props": {
     "prop-bandstand": {
       "file": "props/prop-bandstand.png",

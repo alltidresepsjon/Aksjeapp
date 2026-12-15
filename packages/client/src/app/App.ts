@@ -97,7 +97,12 @@ export class App {
       if (bg) this.screen.style.backgroundImage = `linear-gradient(rgba(5,6,8,.35), rgba(5,6,8,.88)), url(${bg})`;
       const logo = p.ui('logo');
       const h1 = this.screen.querySelector('.title h1');
-      if (logo && h1) h1.outerHTML = `<img class="logo" src="${logo}" alt="Bathtub Gin">`;
+      if (logo && h1) {
+        h1.outerHTML = `<img class="logo" src="${logo}" alt="Bathtub Gin">`;
+        // the logo already says "Blood Debt"
+        const sub = this.screen.querySelector('.title .sub, .title h1 + p, .title .tag');
+        if (sub && /blood debt/i.test(sub.textContent ?? '')) sub.textContent = 'Port Halloran, 1928';
+      }
     });
     this.screen.onclick = (e) => {
       const g = (e.target as HTMLElement).closest<HTMLElement>('[data-go]')?.dataset.go;

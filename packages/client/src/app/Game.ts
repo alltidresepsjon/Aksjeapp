@@ -740,7 +740,15 @@ export class Game {
       const name = d.a === 'act' || d.a === 'stance' || d.a === 'hostage' ? d.v : d.a ? map[d.a] : d.tool ?? d.tab ?? (d.sp === '0' ? 'pause' : d.sp === 'skip' ? 'skip' : d.z === 'in' ? 'zoom-in' : d.z === 'out' ? 'zoom-out' : undefined);
       b.dataset.icDone = '1';
       const url = name ? p.icon(name) : null;
-      if (url) b.insertAdjacentHTML('afterbegin', `<img class="ic" src="${url}" alt="">`);
+      if (!url) continue;
+      // the picture replaces the symbol the button had (👥, ⬚, ❚❚, +, × …); words stay
+      for (const n of [...b.childNodes]) {
+        if (n.nodeType !== 3) continue;
+        const t = (n.textContent ?? '').replace(/[\p{Extended_Pictographic}\u2190-\u21FF\u2295-\u22A0\u2300-\u23FF\u25A0-\u25FF\u2700-\u27BF\u2B00-\u2BFF\uFE0F+\u2212\u00D7]/gu, '');
+        n.textContent = t.trim() ? t.replace(/^\s+/, ' ') : '';
+      }
+      b.insertAdjacentHTML('afterbegin', `<img class="ic" src="${url}" alt="">`);
+      if (!b.textContent?.trim()) b.classList.add('ic-only');
     }
   }
   private autoT = 0;
