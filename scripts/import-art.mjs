@@ -172,8 +172,8 @@ function peelLight(data, w, h, passes = 3) {
   }
 }
 
-function clearWhitePockets(data, w, h, minSize = 40) {
-  const white = (k) => { const i = k * 4; return data[i + 3] > 200 && data[i] > 246 && data[i + 1] > 246 && data[i + 2] > 246; };
+function clearWhitePockets(data, w, h, minSize = 40, level = 246) {
+  const white = (k) => { const i = k * 4; return data[i + 3] > 200 && data[i] > level && data[i + 1] > level && data[i + 2] > level; };
   const seen = new Uint8Array(w * h);
   for (let start = 0; start < w * h; start++) {
     if (seen[start] || !white(start)) continue;
@@ -294,6 +294,8 @@ async function main() {
     if (!t.keepBg) defringe(data, info.width, info.height);
     if (t.cat === 'people' && removed) { clearWhitePockets(data, info.width, info.height); defringe(data, info.width, info.height); }
     // bodies and guns on the ground lie on dark asphalt, where any pale halo shows as a white outline
+    // icons are small: white rings and fills inside them (a target's bullseye) read as holes in the page
+    if (t.cat === 'icons' && removed) { clearWhitePockets(data, info.width, info.height, 12, 225); defringe(data, info.width, info.height); }
     if (/^prop-(fallen|gun)-/.test(name) && removed) { clearWhitePockets(data, info.width, info.height); peelLight(data, info.width, info.height); defringe(data, info.width, info.height); }
     if (t.cat === 'people' && info.width / info.height >= 1.3) {
       const r = await importSheet(data, info.width, info.height, name, t.height);

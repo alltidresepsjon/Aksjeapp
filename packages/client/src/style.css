@@ -376,3 +376,9 @@ h4.sub { margin: 14px 0 6px; color: var(--gold); font-family: Limelight, serif; 
 .painted-stats .sic[data-stat="stealth"] { background-image: var(--ic-stealth); }
 .painted-stats .statstars > span, .painted-stats .st { display: inline-flex; align-items: center; gap: 2px; }
 .painted-stats .sic { vertical-align: middle; flex: none; }
+/* the four stats always on one line, also on a narrow phone */
+.statstars { flex-wrap: nowrap; gap: 2px 7px; }
+.painted-stats .statstars > span { gap: 1px; }
+.painted-stats .sic { width: 14px; height: 14px; margin-right: 0; }
+.statstars .stars { letter-spacing: -1.5px; }
+@media (max-width: 380px) { .statstars { gap: 2px 4px; } .statstars .stars { font-size: 10px; } }
