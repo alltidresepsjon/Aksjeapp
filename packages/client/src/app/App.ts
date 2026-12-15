@@ -1,3 +1,4 @@
+import { cloudActive } from '../ui/cloud';
 // Screen flow: title → campaign (briefing → chapter → report → safehouse) or Turf War lobby → match.
 
 import { store } from '../ui/storage';
@@ -105,6 +106,7 @@ export class App {
         <button class="btn big" data-go="fame">Hall of Fame</button>
         <button class="btn big" data-go="help">How to play</button>
       </div>
+      ${!store.persistent && !cloudActive() ? '<p class="warn">This browser does not let the game save. Your progress is lost when you close the page.</p>' : ''}
       <p class="credits">An original game about Prohibition, family and revenge. Works on PC and mobile.</p>
     </div>`, 'title-screen');
     void loadArtPack().then((p) => {
@@ -281,13 +283,26 @@ export class App {
         return `Saved (${when}).`;
       } catch { return 'Could not save: the browser storage is full.'; }
     };
+    // autosave: every half minute, and whenever the tab or app goes to the background or closes
+    // (a phone can kill a backgrounded browser without warning)
+    const autosave = () => { if (this.game) saveNow(); };
+    const onHide = () => { if (document.visibilityState === 'hidden') autosave(); };
+    const timer = window.setInterval(autosave, 30000);
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', autosave);
+    const stopAutosave = () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', autosave);
+    };
     const sess = new LocalSession(world);
     this.game = new Game(this.root, sess, {
       title: `Chapter ${c.num}: ${c.title}`, subtitle: c.district, tip: c.tip, quitLabel: 'Save & quit',
       onSave: saveNow,
       names: (t: string) => personalize(t, s),
-      onQuit: () => { saveNow(); this.game?.destroy(); this.game = null; this.title(); },
+      onQuit: () => { saveNow(); stopAutosave(); this.game?.destroy(); this.game = null; this.title(); },
       onEnd: (won, text) => {
+        stopAutosave();
         store.removeItem(CHAPTER_KEY);
         const rep = finishChapter(s, world, c);
         this.persist();

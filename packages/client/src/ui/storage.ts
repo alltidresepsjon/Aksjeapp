@@ -7,9 +7,11 @@ function make(kind: 'localStorage' | 'sessionStorage') {
   try { real = window[kind]; const k = '__bg_test'; real.setItem(k, '1'); real.removeItem(k); } catch { real = null; }
   return {
     persistent: !!real,
+    /** Called after every change (the cloud sync listens here). */
+    onWrite: null as ((k: string, v: string | null) => void) | null,
     getItem(k: string): string | null { try { return real ? real.getItem(k) : mem.get(k) ?? null; } catch { return mem.get(k) ?? null; } },
-    setItem(k: string, v: string) { mem.set(k, v); try { real?.setItem(k, v); } catch { /* full or blocked */ } },
-    removeItem(k: string) { mem.delete(k); try { real?.removeItem(k); } catch { /* blocked */ } },
+    setItem(k: string, v: string) { mem.set(k, v); try { real?.setItem(k, v); } catch { /* full or blocked */ } this.onWrite?.(k, v); },
+    removeItem(k: string) { mem.delete(k); try { real?.removeItem(k); } catch { /* blocked */ } this.onWrite?.(k, null); },
   };
 }
 

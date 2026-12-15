@@ -382,3 +382,4 @@ h4.sub { margin: 14px 0 6px; color: var(--gold); font-family: Limelight, serif; 
 .painted-stats .sic { width: 14px; height: 14px; margin-right: 0; }
 .statstars .stars { letter-spacing: -1.5px; }
 @media (max-width: 380px) { .statstars { gap: 2px 4px; } .statstars .stars { font-size: 10px; } }
+.title .warn { color: #ffb0a0; font-size: 13px; margin: 10px 0 0; }
