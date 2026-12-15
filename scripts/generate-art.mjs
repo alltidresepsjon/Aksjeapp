@@ -15,6 +15,8 @@ const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args.s
 const model = opt('model', 'gpt-image-2');
 const quality = opt('quality', 'high');
 const n = Number(opt('n', '1'));
+const redo = args.includes('--redo');
+if (redo) args.splice(args.indexOf('--redo'), 1);
 const out = join(root, 'art-gen');
 await mkdir(out, { recursive: true });
 
@@ -71,6 +73,12 @@ for (const name of args) {
     form.append('quality', quality);
     if (transparent) form.append('background', 'transparent');
     form.append('image[]', new Blob([await readFile(join(root, 'docs/maler', tpl))], { type: 'image/png' }), tpl);
+    // --redo: draw the same character (or object) again from the picture made last time
+    const prev = join(out, name + '.png');
+    if (redo && !hasFront && (await readFile(prev).then(() => true, () => false))) {
+      form.append('image[]', new Blob([await readFile(prev)], { type: 'image/png' }), 'previous.png');
+      form.set('prompt', prompt + '\n\nThe second attached image is an earlier version: keep exactly the same character, clothes, colours and size, but follow the pose instructions above precisely.');
+    }
     if (hasFront) {
       form.append('image[]', new Blob([await readFile(front)], { type: 'image/png' }), 'front.png');
       form.set('prompt', prompt + '\n\nThe second attached image is the front view of this exact car: draw the SAME car (same model, proportions and details) seen from behind.');

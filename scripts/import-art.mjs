@@ -148,6 +148,35 @@ function bbox(data, w, h) {
   return x1 < 0 ? null : { left: x0, top: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
 }
 
+/** Keeps the figure in one pose cell and clears stray bits of the neighbouring poses (a hand, a gun barrel). */
+function keepFigure(data, w, h) {
+  const label = new Int32Array(w * h).fill(-1);
+  const comps = [];
+  for (let start = 0; start < w * h; start++) {
+    if (label[start] >= 0 || data[start * 4 + 3] <= 24) continue;
+    const id = comps.length, stack = [start];
+    let n = 0, x0 = w, x1 = 0;
+    label[start] = id;
+    while (stack.length) {
+      const k = stack.pop(); n++;
+      const x = k % w, y = (k - x) / w;
+      if (x < x0) x0 = x; if (x > x1) x1 = x;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const nk = ny * w + nx;
+        if (label[nk] < 0 && data[nk * 4 + 3] > 24) { label[nk] = id; stack.push(nk); }
+      }
+    }
+    comps.push({ n, x0, x1 });
+  }
+  if (comps.length < 2) return;
+  const main = comps.reduce((a, c) => (c.n > a.n ? c : a));
+  // pieces touching the cell's side edges, or lying well outside the main figure, belong to a neighbour
+  const drop = comps.map((c) => c !== main && (c.x0 <= 1 || c.x1 >= w - 2 || c.x1 < main.x0 - 4 || c.x0 > main.x1 + 4));
+  for (let k = 0; k < w * h; k++) if (label[k] >= 0 && drop[label[k]]) data[k * 4 + 3] = 0;
+}
+
 /** Splits a 4-pose sheet into equal frames that share one baseline, and writes them as a strip. */
 async function importSheet(data, w, h, name, height) {
   const cols = 4, cw = Math.floor(w / cols);
@@ -155,6 +184,7 @@ async function importSheet(data, w, h, name, height) {
   for (let i = 0; i < cols; i++) {
     const part = Buffer.alloc(cw * h * 4);
     for (let y = 0; y < h; y++) data.copy(part, y * cw * 4, (y * w + i * cw) * 4, (y * w + i * cw + cw) * 4);
+    keepFigure(part, cw, h);
     const b = bbox(part, cw, h);
     if (!b) return null;
     boxes.push({ part, b });

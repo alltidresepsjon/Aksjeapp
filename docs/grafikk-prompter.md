@@ -130,7 +130,7 @@ Hver figur lages som **ett bredt bilde med fire positurer side om side**. Da bli
 Bruk liggende format, 1536×1024. Skriptet deler bildet i fire like store deler. Lager du bare én figur i et høyt bilde, brukes den som stillbilde.
 
 Legg til dette i hver figurprompt:
-> *A character sprite sheet: the SAME character drawn four times side by side in a single row, evenly spaced, all the same size, all turned three-quarters towards the bottom-right: (1) standing, (2) walking with left foot forward, (3) walking with right foot forward, (4) aiming the weapon to the right. Full body, feet on the same baseline, small readable silhouette, transparent background. Use the attached template for size, baseline and facing direction (the red arrow); strict isometric view, no perspective.*
+> *A character sprite sheet: the SAME character drawn four times side by side in a single row, evenly spaced, all the same size, all turned three-quarters towards the bottom-right: (1) standing still, feet together; (2) mid-stride: LEFT leg stepping forward and RIGHT leg trailing behind, legs clearly apart, arms swinging; (3) mid-stride: RIGHT leg stepping forward and LEFT leg trailing behind, the mirror opposite of pose 2 (the two walking poses must look clearly different); (4) aiming the weapon to the right (unarmed people instead cower with their arms up). Full body, feet on the same baseline, small readable silhouette, transparent background. Use the attached template for size, baseline and facing direction (the red arrow); strict isometric view, no perspective.*
 
 | Filnavn | Prompt |
 |---|---|

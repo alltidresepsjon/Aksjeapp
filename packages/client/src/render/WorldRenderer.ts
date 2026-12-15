@@ -22,7 +22,20 @@ export type Hit =
   | { k: 'ground'; x: number; y: number };
 
 interface BSprite { b: Building; art: BuildingArt; spr: Sprite; lit: Sprite; flag: Sprite; burned: Texture | null; dayTex: Texture; depth: number; poly: number[]; fade: number; custom: boolean }
-interface USprite { root: Container; body: Sprite; shadow: Sprite; frames: Texture[]; key: string; seen: number; base?: number; single?: boolean }
+interface USprite { root: Container; body: Sprite; shadow: Sprite; frames: Texture[]; key: string; seen: number; base?: number; single?: boolean; walked?: number; lx?: number; ly?: number }
+/** Height of a person in world pixels: a storey is about 37, so people read clearly but stay below the first floor. */
+const PERSON_H = 28;
+/** Width of an imported car picture in world pixels (about one and a half tiles long). */
+const CAR_W = 72;
+/** Walk cycle: the step frames between the standing frame, one step per STRIDE pixels walked, so feet don't slide. */
+const WALK = [1, 0, 2, 0];
+const STRIDE = 5;
+/** Picks the walk frame from the distance walked since the sprite was made. */
+function walkFrame(us: USprite, x: number, y: number, walking: boolean): number {
+  if (us.lx !== undefined && us.ly !== undefined) us.walked = (us.walked ?? 0) + Math.hypot(x - us.lx, (y - us.ly) * 2);
+  us.lx = x; us.ly = y;
+  return walking ? WALK[Math.floor((us.walked ?? 0) / STRIDE) % WALK.length] : 0;
+}
 interface CarFrame { tex: Texture; ax: number; ay: number; s: number; flip: boolean; tintable: boolean }
 interface VSprite { root: Container; body: Sprite; key: string; frames: CarFrame[]; head: Sprite; seen: number; color?: number }
 
@@ -328,7 +341,7 @@ export class WorldRenderer {
     const front = this.pack?.car(model, 'front') ?? (model === 'taxi' ? this.pack?.car('sedan', 'front') : null);
     const rear = this.pack?.car(model, 'rear') ?? (model === 'taxi' ? this.pack?.car('sedan', 'rear') : null);
     if (front && rear) {
-      const f = (tex: Texture, flip: boolean): CarFrame => ({ tex, ax: 0.5, ay: 0.8, s: 104 / tex.width, flip, tintable: true });
+      const f = (tex: Texture, flip: boolean): CarFrame => ({ tex, ax: 0.5, ay: 0.8, s: CAR_W / tex.width, flip, tintable: true });
       return [f(front, false), f(front, true), f(rear, true), f(rear, false)];
     }
     let t = this.carCache.get(key);
@@ -620,10 +633,10 @@ export class WorldRenderer {
         const frames = custom ? (custom.length >= 4 ? custom : [custom[0], custom[0], custom[0], custom[0]]) : this.personTex(key, look);
         const root = new Container();
         const shadow = new Sprite(this.dotTex);
-        shadow.anchor.set(0.5); shadow.tint = 0; shadow.alpha = 0.45; shadow.scale.set(0.7, 0.3);
+        shadow.anchor.set(0.5); shadow.tint = 0; shadow.alpha = 0.45; shadow.scale.set(0.5, 0.22);
         const body = new Sprite(frames[0]);
         body.anchor.set(0.5, custom ? 0.97 : 37 / 40);
-        const base = custom ? 46 / custom[0].height : 1 / SPRITE_RES;
+        const base = custom ? PERSON_H / custom[0].height : 0.76 / SPRITE_RES;
         body.scale.set(base);
         root.addChild(shadow, body);
         this.objects.addChild(root);
@@ -639,7 +652,8 @@ export class WorldRenderer {
       us.root.zIndex = p.x + p.y + 0.0005;
       const aiming = u.target >= 0 && view.time - u.lastShot < 1.2;
       const walking = u.moving || u.path.length > 0;
-      const frame = aiming ? 3 : walking ? 1 + (Math.floor(now * 7 + u.id) % 2) : 0;
+      const step = walkFrame(us, sp.x, sp.y, walking);
+      const frame = aiming ? 3 : step;
       us.body.texture = us.frames[frame];
       const big = (u.hero || u.boss ? 1.12 : 1) * (us.base ?? 1 / SPRITE_RES);
       us.body.scale.set((u.face >= 0 ? 1 : -1) * big, big);
@@ -722,9 +736,9 @@ export class WorldRenderer {
           const custom = this.pack?.person(['civilian'], w.look) ?? null;
           const frames = custom ? (custom.length >= 4 ? custom : [custom[0], custom[0], custom[0], custom[0]]) : this.personTex('civ' + w.look, look);
           const root = new Container();
-          const shadow = new Sprite(this.dotTex); shadow.anchor.set(0.5); shadow.tint = 0; shadow.alpha = 0.4; shadow.scale.set(0.6, 0.26);
+          const shadow = new Sprite(this.dotTex); shadow.anchor.set(0.5); shadow.tint = 0; shadow.alpha = 0.4; shadow.scale.set(0.45, 0.2);
           const body = new Sprite(frames[0]); body.anchor.set(0.5, custom ? 0.97 : 37 / 40);
-          const base = custom ? 44 / custom[0].height : 1 / SPRITE_RES;
+          const base = custom ? (PERSON_H - 1) / custom[0].height : 0.74 / SPRITE_RES;
           body.scale.set(base);
           root.addChild(shadow, body);
           this.objects.addChild(root);
@@ -746,7 +760,7 @@ export class WorldRenderer {
         vs.head.rotation = Math.atan2(dirv.y, dirv.x);
       } else {
         const us = s as USprite;
-        us.body.texture = us.frames[w.moving ? 1 + (Math.floor(this.time * (w.panic > 0 ? 11 : 6) + w.id) % 2) : 0];
+        us.body.texture = us.frames[walkFrame(us, sp.x, sp.y, w.moving)];
         const base = us.base ?? 1 / SPRITE_RES;
         us.body.scale.set((w.face >= 0 ? 1 : -1) * base, base);
         if (us.single) us.body.y = w.moving ? -Math.abs(Math.sin(this.time * 10 + w.id)) * 2 : 0;
@@ -886,7 +900,7 @@ export class WorldRenderer {
       const us = this.units.get(u.id);
       if (!us || !us.root.visible) continue;
       const on = Math.floor(this.time * 6 + u.id) % 2;
-      g.circle(us.root.x, us.root.y - 46, 2.6).fill({ color: on ? 0xff3030 : 0x3080ff });
+      g.circle(us.root.x, us.root.y - PERSON_H - 2, 2.2).fill({ color: on ? 0xff3030 : 0x3080ff });
     }
     void nf;
   }
@@ -933,7 +947,7 @@ export class WorldRenderer {
       const x = us.root.x, y = us.root.y;
       const sel = this.selected.has(u.id);
       if (sel) {
-        fg.ellipse(x, y, 13, 6.5).stroke({ width: 2, color: 0xffffff, alpha: 0.9 });
+        fg.ellipse(x, y, 10, 5).stroke({ width: 2, color: 0xffffff, alpha: 0.9 });
         if (u.path.length && u.fam === this.sess.fam) {
           let a = { x, y };
           for (const p of u.path) { const b = toScreen(p.x, p.y); fg.moveTo(a.x, a.y).lineTo(b.x, b.y); a = b; }
@@ -941,18 +955,18 @@ export class WorldRenderer {
         }
       } else if (u.fam !== this.sess.fam && !u.cop) {
         const f = view.families[u.fam];
-        fg.ellipse(x, y, 10, 5).stroke({ width: 1.5, color: f ? hex(f.color) : 0xffffff, alpha: 0.7 });
+        fg.ellipse(x, y, 8, 4).stroke({ width: 1.5, color: f ? hex(f.color) : 0xffffff, alpha: 0.7 });
       } else if (u.fam === this.sess.fam) {
-        fg.ellipse(x, y, 10, 5).stroke({ width: 1.5, color: hex(view.families[u.fam]?.color ?? '#3fbf8a'), alpha: 0.7 });
+        fg.ellipse(x, y, 8, 4).stroke({ width: 1.5, color: hex(view.families[u.fam]?.color ?? '#3fbf8a'), alpha: 0.7 });
       }
       const fighting = view.time - u.lastShot < 1.5 || view.time - u.lastHurt < 1.5;
       if (fighting) {
         const pulse = 0.5 + 0.5 * Math.sin(this.time * 12);
-        fg.ellipse(x, y, 15 + pulse * 2, 7.5 + pulse).stroke({ width: 2.2, color: 0xff3a2a, alpha: 0.55 + pulse * 0.35 });
+        fg.ellipse(x, y, 12 + pulse * 2, 6 + pulse).stroke({ width: 2.2, color: 0xff3a2a, alpha: 0.55 + pulse * 0.35 });
       }
       const showBar = u.hp < u.maxHp - 0.5 || sel || fighting;
       if (showBar) {
-        const w = 34 * inv, h = 5 * inv, by = y - 54 * (u.hero || u.boss ? 1.1 : 1);
+        const w = 34 * inv, h = 5 * inv, by = y - (PERSON_H + 8) * (u.hero || u.boss ? 1.1 : 1);
         g.rect(x - w / 2, by, w, h).fill({ color: 0x000000, alpha: 0.65 });
         const r = Math.max(0, u.hp / u.maxHp);
         const barColor = u.fam === this.sess.fam ? (r > 0.4 ? 0x7be08f : 0xff6b5a) : u.cop ? 0x7aa8ff : (r > 0.4 ? 0xe8c060 : 0xff6b5a);
@@ -964,17 +978,17 @@ export class WorldRenderer {
         }
       }
       if (u.task && u.fam === this.sess.fam && u.task.total > 0 && u.task.k !== 'cards') {
-        const w = 30 * inv, by = y - 60;
+        const w = 30 * inv, by = y - PERSON_H - 14;
         g.rect(x - w / 2, by, w, 4 * inv).fill({ color: 0x000000, alpha: 0.65 });
         g.rect(x - w / 2, by, (w * Math.min(1, u.task.t / u.task.total)), 4 * inv).fill({ color: 0xd8b25a });
       }
       if (u.fam === this.sess.fam && u.heat >= 50) {
-        g.circle(x + 12, y - 44, 5 * inv).fill({ color: 0xff3a3a });
+        g.circle(x + 9, y - PERSON_H + 2, 4 * inv).fill({ color: 0xff3a3a });
       }
       // an enemy aiming at one of ours gets a red marker overhead
       if (u.fam !== this.sess.fam && ours.has(u.target) && view.time - u.lastShot < 3) {
         const pulse = 0.5 + 0.5 * Math.sin(this.time * 10);
-        const ty = y - 66 * (u.boss ? 1.1 : 1) - pulse * 3 * inv;
+        const ty = y - (PERSON_H + 20) * (u.boss ? 1.1 : 1) - pulse * 3 * inv;
         g.poly([x - 7 * inv, ty - 8 * inv, x + 7 * inv, ty - 8 * inv, x, ty]).fill({ color: 0xff3a2a }).stroke({ width: 1.5, color: 0x000000 });
       }
       if (tagFor.has(u.id) && tagFor.get(u.id)! >= 0) {
@@ -1004,7 +1018,7 @@ export class WorldRenderer {
     // selected vehicle
     if (this.selectedVehicle >= 0) {
       const vs = this.vehicles.get(this.selectedVehicle);
-      if (vs) fg.ellipse(vs.root.x, vs.root.y, 30, 15).stroke({ width: 2, color: 0xffffff, alpha: 0.9 });
+      if (vs) fg.ellipse(vs.root.x, vs.root.y, 22, 11).stroke({ width: 2, color: 0xffffff, alpha: 0.9 });
     }
     for (let i = this.textUsed; i < this.texts.length; i++) this.texts[i].visible = false;
   }
@@ -1018,7 +1032,7 @@ export class WorldRenderer {
     for (const u of view.units) {
       const us = this.units.get(u.id);
       if (!us || !us.root.visible) continue;
-      const dx = p.x - us.root.x, dy = p.y - (us.root.y - 18);
+      const dx = p.x - us.root.x, dy = p.y - (us.root.y - PERSON_H * 0.45);
       const d = Math.hypot(dx, dy * 0.7);
       if (d < R + 6 && d < bestD) { bestD = d; best = { k: 'unit', u }; }
     }
@@ -1026,8 +1040,8 @@ export class WorldRenderer {
     for (const v of view.vehicles) {
       const vs = this.vehicles.get(v.id);
       if (!vs || !vs.root.visible) continue;
-      const d = Math.hypot(p.x - vs.root.x, (p.y - vs.root.y + 8) * 1.4);
-      if (d < 34 && d < bestD) { bestD = d; best = { k: 'vehicle', v }; }
+      const d = Math.hypot(p.x - vs.root.x, (p.y - vs.root.y + 6) * 1.4);
+      if (d < 26 && d < bestD) { bestD = d; best = { k: 'vehicle', v }; }
     }
     if (best) return best;
     let bb: BSprite | null = null;

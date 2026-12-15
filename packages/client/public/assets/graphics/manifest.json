@@ -205,13 +205,13 @@
   "people": {
     "civilian-1": {
       "file": "people/person-civilian-1.png",
-      "w": 76,
+      "w": 54,
       "h": 112,
       "frames": 4
     },
     "civilian-2": {
       "file": "people/person-civilian-2.png",
-      "w": 73,
+      "w": 64,
       "h": 112,
       "frames": 4
     },
@@ -235,13 +235,13 @@
     },
     "civilian-6": {
       "file": "people/person-civilian-6.png",
-      "w": 67,
+      "w": 60,
       "h": 112,
       "frames": 4
     },
     "corrado-1": {
       "file": "people/person-corrado-1.png",
-      "w": 66,
+      "w": 62,
       "h": 112,
       "frames": 4
     },
@@ -253,19 +253,19 @@
     },
     "corrado-3": {
       "file": "people/person-corrado-3.png",
-      "w": 69,
+      "w": 50,
       "h": 112,
       "frames": 4
     },
     "doyle-1": {
       "file": "people/person-doyle-1.png",
-      "w": 68,
+      "w": 59,
       "h": 112,
       "frames": 4
     },
     "doyle-2": {
       "file": "people/person-doyle-2.png",
-      "w": 75,
+      "w": 66,
       "h": 112,
       "frames": 4
     },
@@ -277,7 +277,7 @@
     },
     "kessler-2": {
       "file": "people/person-kessler-2.png",
-      "w": 67,
+      "w": 62,
       "h": 112,
       "frames": 4
     },
@@ -289,31 +289,31 @@
     },
     "moretti-1": {
       "file": "people/person-moretti-1.png",
-      "w": 79,
+      "w": 73,
       "h": 112,
       "frames": 4
     },
     "nico": {
       "file": "people/person-nico.png",
-      "w": 61,
+      "w": 58,
       "h": 112,
       "frames": 4
     },
     "police-1": {
       "file": "people/person-police-1.png",
-      "w": 70,
+      "w": 49,
       "h": 112,
       "frames": 4
     },
     "seamus": {
       "file": "people/person-seamus.png",
-      "w": 74,
+      "w": 66,
       "h": 112,
       "frames": 4
     },
     "victor": {
       "file": "people/person-victor.png",
-      "w": 67,
+      "w": 62,
       "h": 112,
       "frames": 4
     }
