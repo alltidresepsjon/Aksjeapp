@@ -26,3 +26,11 @@ npm run art:gen -- building-bank-6-1 --n 3 --quality medium
 - Nyere modeller tegner på hvit bakgrunn, og `npm run art` fjerner den.
 - Nøkkelen ligger som nettverkshemmelighet på skymiljøet for api.openai.com og legges på av proxyen. Lokalt setter du `OPENAI_API_KEY`.
 - Pris: omtrent 0,02–0,19 dollar per bilde, avhengig av kvalitet.
+
+### Vinkelen rettes automatisk
+
+Bildemodellene tegner ofte «ekte» isometri. Der stiger bakkekantene omtrent 0,6 (30°), mens spillet bruker 2:1, altså 0,5 (26,6°). `npm run art` måler stigningen på husets bakkekanter og retter bildet før det legges inn:
+- Står bildet skjevt, slik at den ene kanten er brattere enn den andre, skjæres det rett først.
+- Deretter klemmes bildet sammen loddrett med faktoren 0,5 delt på den målte stigningen.
+
+Utskriften viser det slik: `angle 0.63 → 0.50`. Bilder som allerede har 2:1, og bilder uten tydelig bakkeflate, blir ikke endret.

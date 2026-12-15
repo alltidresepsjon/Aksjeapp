@@ -40,4 +40,4 @@ for (const f of (await readdir(inbox)).filter((x) => /^building-.*\.(png|webp)$/
   await sharp(tmp).resize({ width: 800 }).png().toFile(join(out, f.replace(/\.\w+$/, '.png')));
   console.log(`  ✓ art-inbox/sjekk/${f}`);
 }
-console.log('Open the pictures: walls and roof edges should follow the turquoise lines.');
+console.log('Open the pictures: walls and roof edges should follow the turquoise lines.\n`npm run art` measures the ground edges and squashes true-isometric pictures (about 0.6) to the game\'s 2:1 angle (0.5).');

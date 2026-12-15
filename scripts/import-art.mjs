@@ -84,6 +84,38 @@ function defringe(data, w, h) {
   for (const i of kill) data[i] = 0;
 }
 
+/**
+ * Measures the slope of the two lower edges of a building's ground diamond (0.5 is the game's 2:1 angle).
+ * Image models tend to draw true isometric (about 0.58–0.65). Returns null when no clear diamond is found.
+ */
+export function groundSlope(data, w, h) {
+  const A = (x, y) => data[(y * w + x) * 4 + 3] > 128;
+  let by = h - 1;
+  for (; by > 0; by--) { let c = 0; for (let x = 0; x < w; x++) if (A(x, by)) c++; if (c > 3) break; }
+  const L = [], R = [];
+  for (let y = by; y > by - h * 0.5 && y > 0; y--) {
+    let l = -1, r = -1;
+    for (let x = 0; x < w; x++) if (A(x, y)) { if (l < 0) l = x; r = x; }
+    if (l >= 0) { L.push([l, y]); R.push([r, y]); }
+  }
+  if (L.length < 40) return null;
+  const lc = L.reduce((a, b) => (b[0] < a[0] ? b : a)), rc = R.reduce((a, b) => (b[0] > a[0] ? b : a));
+  const fit = (pts, cy) => {
+    const span = by - cy;
+    const q = pts.filter(([, y]) => y < by - span * 0.25 && y > cy + span * 0.25);
+    if (q.length < 20) return null;
+    let mx = 0, my = 0;
+    for (const [x, y] of q) { mx += x; my += y; }
+    mx /= q.length; my /= q.length;
+    let a = 0, b = 0;
+    for (const [x, y] of q) { a += (x - mx) * (y - my); b += (x - mx) ** 2; }
+    return Math.abs(a / b);
+  };
+  const sl = fit(L, lc[1]), sr = fit(R, rc[1]);
+  if (sl === null || sr === null) return null;
+  return { left: sl, right: sr, mean: (sl + sr) / 2 };
+}
+
 /** Finds the pavement diamond at the bottom of a building picture: its lowest corner and its width. */
 function footprint(data, w, h, box) {
   const A = (x, y) => data[(y * w + x) * 4 + 3];
@@ -165,7 +197,7 @@ async function main() {
     const t = target(name);
     if (!t) { console.warn(`  ? ${f}: unknown name, skipped (see docs/grafikk-prompter.md)`); continue; }
     const img = sharp(join(inbox, f)).ensureAlpha();
-    const { data, info } = await img.raw().toBuffer({ resolveWithObject: true });
+    let { data, info } = await img.raw().toBuffer({ resolveWithObject: true });
     const removed = t.keepBg ? false : removeBackground(data, info.width, info.height);
     if (!t.keepBg) defringe(data, info.width, info.height);
     if (t.cat === 'people' && info.width / info.height >= 1.3) {
@@ -176,6 +208,25 @@ async function main() {
       ok++;
       console.log(`  ✓ ${f} → people/${name}.png (4 poses, ${r.w}×${r.h} each${removed ? ', background removed' : ''})`);
       continue;
+    }
+    let note = '';
+    if (t.cat === 'buildings') {
+      // squash true-isometric pictures to the game's 2:1 angle so the ground edges line up with the streets
+      const sl = groundSlope(data, info.width, info.height);
+      if (sl && sl.mean > 0.52 && sl.mean < 0.8) {
+        const k = 0.5 / sl.mean;
+        let src = sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } });
+        // a picture that leans (one edge steeper than the other) is sheared level first
+        const c = (sl.right - sl.left) / 2;
+        if (Math.abs(c) > 0.02) {
+          const r0 = await src.affine([[1, 0], [c, 1]], { background: { r: 0, g: 0, b: 0, alpha: 0 } }).raw().toBuffer({ resolveWithObject: true });
+          src = sharp(r0.data, { raw: { width: r0.info.width, height: r0.info.height, channels: 4 } });
+          info = r0.info;
+        }
+        const r = await src.resize({ width: info.width, height: Math.round(info.height * k), fit: 'fill' }).raw().toBuffer({ resolveWithObject: true });
+        data = r.data; info = r.info;
+        note = `, angle ${sl.mean.toFixed(2)} → 0.50`;
+      } else if (sl) note = `, angle ${sl.mean.toFixed(2)}`;
     }
     const box = bbox(data, info.width, info.height);
     if (!box) { console.warn(`  ! ${f}: image is empty after removing the background`); continue; }
@@ -211,7 +262,7 @@ async function main() {
     const key = name.replace(/^(building|person|car|ui|icon)-/, '');
     manifest[t.cat][key] = { file: `${t.cat}/${file}`, w: buf.info.width, h: buf.info.height, ...extra };
     ok++;
-    console.log(`  ✓ ${f} → ${t.cat}/${file} (${buf.info.width}×${buf.info.height}${removed ? ', background removed' : ''})`);
+    console.log(`  ✓ ${f} → ${t.cat}/${file} (${buf.info.width}×${buf.info.height}${removed ? ', background removed' : ''}${note})`);
   }
   await writeFile(join(out, 'manifest.json'), JSON.stringify(manifest, null, 2));
   console.log(`${ok} image(s) imported. Restart or rebuild the game to see them.`);

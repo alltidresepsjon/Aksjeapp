@@ -3,32 +3,32 @@
   "buildings": {
     "bank-6-1": {
       "file": "buildings/building-bank-6-1.png",
-      "w": 732,
-      "h": 735,
+      "w": 733,
+      "h": 549,
       "ax": 0.5178,
       "fw": 732,
       "lit": "buildings/building-bank-6-1-lit.png"
     },
     "church-6-1": {
       "file": "buildings/building-church-6-1.png",
-      "w": 732,
-      "h": 769,
-      "ax": 0.5071,
+      "w": 733,
+      "h": 631,
+      "ax": 0.5,
       "fw": 732,
       "lit": "buildings/building-church-6-1-lit.png"
     },
     "civic-3-1": {
       "file": "buildings/building-civic-3-1.png",
       "w": 348,
-      "h": 444,
-      "ax": 0.4624,
+      "h": 342,
+      "ax": 0.5,
       "fw": 348,
       "lit": "buildings/building-civic-3-1-lit.png"
     },
     "club-3-1": {
       "file": "buildings/building-club-3-1.png",
       "w": 348,
-      "h": 434,
+      "h": 343,
       "ax": 0.5045,
       "fw": 348,
       "lit": "buildings/building-club-3-1-lit.png"
@@ -36,39 +36,39 @@
     "club-3-2": {
       "file": "buildings/building-club-3-2.png",
       "w": 348,
-      "h": 366,
-      "ax": 0.511,
+      "h": 292,
+      "ax": 0.5,
       "fw": 348,
       "lit": "buildings/building-club-3-2-lit.png"
     },
     "club-6-1": {
       "file": "buildings/building-club-6-1.png",
-      "w": 732,
-      "h": 644,
-      "ax": 0.5045,
+      "w": 733,
+      "h": 502,
+      "ax": 0.5,
       "fw": 732,
       "lit": "buildings/building-club-6-1-lit.png"
     },
     "garage-3-1": {
       "file": "buildings/building-garage-3-1.png",
       "w": 348,
-      "h": 321,
+      "h": 263,
       "ax": 0.5067,
       "fw": 348,
       "lit": "buildings/building-garage-3-1-lit.png"
     },
     "hotel-3-1": {
       "file": "buildings/building-hotel-3-1.png",
-      "w": 348,
-      "h": 649,
+      "w": 349,
+      "h": 522,
       "ax": 0.502,
       "fw": 348,
       "lit": "buildings/building-hotel-3-1-lit.png"
     },
     "hotel-6-1": {
       "file": "buildings/building-hotel-6-1.png",
-      "w": 732,
-      "h": 1019,
+      "w": 733,
+      "h": 814,
       "ax": 0.4993,
       "fw": 732,
       "lit": "buildings/building-hotel-6-1-lit.png"
@@ -83,32 +83,32 @@
     },
     "hq-6-1": {
       "file": "buildings/building-hq-6-1.png",
-      "w": 732,
-      "h": 703,
+      "w": 733,
+      "h": 640,
       "ax": 0.5005,
       "fw": 732,
       "lit": "buildings/building-hq-6-1-lit.png"
     },
     "precinct-6-1": {
       "file": "buildings/building-precinct-6-1.png",
-      "w": 732,
-      "h": 800,
-      "ax": 0.5125,
+      "w": 733,
+      "h": 699,
+      "ax": 0.5,
       "fw": 732,
       "lit": "buildings/building-precinct-6-1-lit.png"
     },
     "shop-3-1": {
       "file": "buildings/building-shop-3-1.png",
-      "w": 348,
-      "h": 501,
-      "ax": 0.5054,
+      "w": 349,
+      "h": 365,
+      "ax": 0.5,
       "fw": 348,
       "lit": "buildings/building-shop-3-1-lit.png"
     },
     "shop-3-2": {
       "file": "buildings/building-shop-3-2.png",
       "w": 348,
-      "h": 445,
+      "h": 373,
       "ax": 0.507,
       "fw": 348,
       "lit": "buildings/building-shop-3-2-lit.png"
@@ -116,7 +116,7 @@
     "shop-3-3": {
       "file": "buildings/building-shop-3-3.png",
       "w": 348,
-      "h": 424,
+      "h": 396,
       "ax": 0.5282,
       "fw": 348,
       "lit": "buildings/building-shop-3-3-lit.png"
@@ -124,7 +124,7 @@
     "shop-3-4": {
       "file": "buildings/building-shop-3-4.png",
       "w": 348,
-      "h": 447,
+      "h": 371,
       "ax": 0.5093,
       "fw": 348,
       "lit": "buildings/building-shop-3-4-lit.png"
@@ -132,7 +132,7 @@
     "shop-3-5": {
       "file": "buildings/building-shop-3-5.png",
       "w": 348,
-      "h": 432,
+      "h": 411,
       "ax": 0.5,
       "fw": 348,
       "lit": "buildings/building-shop-3-5-lit.png"
@@ -140,7 +140,7 @@
     "tenement-3-1": {
       "file": "buildings/building-tenement-3-1.png",
       "w": 348,
-      "h": 483,
+      "h": 411,
       "ax": 0.5097,
       "fw": 348,
       "lit": "buildings/building-tenement-3-1-lit.png"
@@ -148,7 +148,7 @@
     "tenement-3-2": {
       "file": "buildings/building-tenement-3-2.png",
       "w": 348,
-      "h": 441,
+      "h": 360,
       "ax": 0.5083,
       "fw": 348,
       "lit": "buildings/building-tenement-3-2-lit.png"
@@ -172,7 +172,7 @@
     "type-diner-3-1": {
       "file": "buildings/building-type-diner-3-1.png",
       "w": 348,
-      "h": 295,
+      "h": 242,
       "ax": 0.5291,
       "fw": 348,
       "lit": "buildings/building-type-diner-3-1-lit.png"
@@ -187,17 +187,17 @@
     },
     "warehouse-3-1": {
       "file": "buildings/building-warehouse-3-1.png",
-      "w": 348,
-      "h": 325,
-      "ax": 0.5203,
+      "w": 349,
+      "h": 257,
+      "ax": 0.5,
       "fw": 348,
       "lit": "buildings/building-warehouse-3-1-lit.png"
     },
     "warehouse-6-1": {
       "file": "buildings/building-warehouse-6-1.png",
       "w": 732,
-      "h": 735,
-      "ax": 0.5239,
+      "h": 588,
+      "ax": 0.5,
       "fw": 732,
       "lit": "buildings/building-warehouse-6-1-lit.png"
     }
