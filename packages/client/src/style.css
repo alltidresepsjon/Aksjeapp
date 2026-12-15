@@ -2,6 +2,7 @@
   --bg: #0b0d12; --panel: #13161d; --panel2: #1a1e27; --line: #272c38; --ink: #ece6d8; --mute: #9b968b;
   --gold: #d8b25a; --green: #3fbf8a; --red: #e0505f; --cop: #4d8cff; --paper: #e9e1cc; --paperInk: #231d14;
   --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: 'Libre Franklin', system-ui, sans-serif; overflow: hidden; font-size: 14px; overscroll-behavior: none; }
@@ -397,3 +398,80 @@ h4.sub { margin: 14px 0 6px; color: var(--gold); font-family: Limelight, serif; 
 .credits-box { max-width: 720px; }
 .credits-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; }
 .credits-table th, .credits-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid rgba(216,178,90,.2); vertical-align: top; }
+
+/* ---------- command wheel (touch): the jobs for a building in a ring around the finger ---------- */
+#wheel { position: absolute; inset: 0; z-index: 9; pointer-events: none; display: none; }
+#wheel.show { display: block; }
+#wheel .hub { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; border: 2px solid var(--gold); background: rgba(232,192,96,.25); box-shadow: 0 0 0 6px rgba(232,192,96,.12); animation: wheelin .15s ease-out; }
+#wheel .wbtn { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; max-width: 132px; min-height: 40px; padding: 7px 11px; font-size: 13px; line-height: 1.15; white-space: normal; text-align: center; border-radius: 20px; box-shadow: 0 6px 18px rgba(0,0,0,.65); animation: wheelin .15s ease-out; background-color: rgba(19,22,29,.97); }
+#wheel .wbtn.gold { background-color: var(--gold); }
+#wheel .wbtn.red { background-color: #7a1f1f; }
+#wheel .wbtn.more { font-size: 12px; color: var(--mute); }
+#wheel .wbtn:disabled { opacity: .55; }
+@keyframes wheelin { from { opacity: 0; transform: translate(-50%, -50%) scale(.6); } }
+#wheel .hub { transform: none; }
+
+/* ---------- phones, portrait: more map, less chrome ---------- */
+@media (max-width: 820px) {
+  #ticker { display: none; }
+  .game { grid-template-rows: auto 1fr; }
+  #selbar { padding: 6px 8px; }
+  #selbar .selhead { font-size: 12.5px; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #selbar .selhead .statstars, #selbar .selhead .mute.small { display: none; }
+  #selbar .acts { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 5px; }
+  #selbar .acts::-webkit-scrollbar { display: none; }
+  #selbar .acts + .acts { margin-top: 5px; }
+  #selbar .lbl { display: none; }
+  #selbar .btn, #selbar .seg button { flex: none; padding: 7px 10px; font-size: 12.5px; white-space: nowrap; }
+  #selbar .long { display: none; }
+  #selbar .hint { font-size: 11.5px; margin-top: 5px; }
+  #selbar.learned .hint { display: none; }
+  #zoombtns { display: none; }
+}
+
+/* ---------- phones, landscape: the map gets the whole screen, the panel is a rail on the right ---------- */
+@media (max-height: 500px) and (pointer: coarse) {
+  #ticker { display: none; }
+  .game { grid-template-rows: auto 1fr; }
+  #hud { padding: 3px 8px; gap: 8px; }
+  #hud .stat small { font-size: 9px; }
+  #hud .stat b { font-size: 15px; }
+  #speed button { padding: 4px 7px; }
+  .game main { grid-template-columns: 1fr; grid-template-rows: 1fr; position: relative; padding-right: calc(52px + var(--safe-r, 0px)); }
+  #side { position: absolute; right: 0; top: 0; bottom: 0; width: calc(52px + var(--safe-r, 0px)); max-height: none !important; z-index: 12; border-top: 0; border-left: 1px solid var(--line); transition: width .18s; padding: 0 var(--safe-r, 0px) 0 0; }
+  #side.open { width: min(340px, 62vw); box-shadow: -12px 0 30px rgba(0,0,0,.6); }
+  #side:not(.open) .pane { display: none; }
+  #side:not(.open) #tabs { flex-direction: column; border-bottom: 0; height: 100%; }
+  #side:not(.open) #tabs button { flex: 1; font-size: 0; padding: 4px 0; border-bottom: 0; border-left: 2px solid transparent; position: relative; }
+  #side:not(.open) #tabs button .ic { width: 24px; height: 24px; margin: 0; }
+  #side:not(.open) #tabs button .badge { font-size: 10px; position: absolute; top: 6px; right: 4px; }
+  #side .pane { overflow: auto; }
+  #cards { right: 150px; padding: 3px 6px; }
+  .card { width: 42px; }
+  .card img { height: 34px; }
+  #maptools { top: 62px !important; }
+  #advisor { top: 100px !important; }
+  #modehint { top: 64px !important; }
+  #selbar { left: 6px; bottom: 6px; max-width: calc(100% - 70px); padding: 6px 8px; }
+  #selbar .selhead { font-size: 12.5px; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #selbar .selhead .statstars, #selbar .selhead .mute.small, #selbar .lbl, #selbar .long { display: none; }
+  #selbar .acts { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 5px; }
+  #selbar .acts::-webkit-scrollbar { display: none; }
+  #selbar .acts + .acts { margin-top: 5px; }
+  #selbar .btn, #selbar .seg button { flex: none; padding: 6px 9px; font-size: 12.5px; white-space: nowrap; }
+  #selbar .hint { font-size: 11.5px; margin-top: 4px; }
+  #selbar.learned .hint { display: none; }
+  #card { left: auto; right: 6px !important; width: min(400px, 60vw); max-height: 86%; bottom: 6px; }
+  #zoombtns { display: none; }
+  .minimap { width: 120px !important; height: 64px !important; }
+}
+@media (max-height: 500px) and (pointer: coarse) {
+  /* one scrollable row of buttons; the portrait card above already says who is selected */
+  #selbar.show:not(.idle) { display: flex; align-items: center; gap: 5px; overflow-x: auto; scrollbar-width: none; white-space: nowrap; padding: 5px 34px 5px 6px; }
+  #selbar.show::-webkit-scrollbar { display: none; }
+  #selbar .selhead, #selbar .hint { display: none; }
+  #selbar.idle .hint { display: block; }
+  #selbar .acts { flex: none; overflow: visible; }
+  #selbar .acts + .acts { margin: 0; padding-left: 5px; border-left: 1px solid var(--line); }
+  #selbar .x { top: 50%; transform: translateY(-50%); }
+}

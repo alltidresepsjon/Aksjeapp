@@ -31,6 +31,11 @@ export interface GameOptions {
 
 type Mode = 'none' | 'kidnap' | 'routeFrom' | 'routeTo' | 'box' | 'patrol' | 'guard' | 'tail';
 
+/** A touch screen without a mouse: phones and tablets. */
+const touchUi = () => matchMedia('(pointer: coarse)').matches;
+/** The side panel folds away (a bottom sheet in portrait, a rail on the right in landscape). */
+const foldingSide = () => innerWidth <= 820 || (innerHeight <= 500 && touchUi());
+
 const STANCES: { k: Stance; label: string; hint: string }[] = [
   { k: 'passive', label: 'Passive', hint: 'Hold fire. Sneak past, stay unnoticed.' },
   { k: 'defensive', label: 'Defend', hint: 'Shoot back at anyone who threatens us.' },
@@ -55,6 +60,10 @@ export class Game {
   private toastsSeen = new Set<number>();
   private destroyed = false;
   private sheetOpen = false;
+  /** Where the last tap on a building landed: the command wheel opens around it (touch screens). */
+  private wheelAt: { x: number; y: number } | null = null;
+  /** The full building card was asked for from the wheel. */
+  private cardFull = false;
   private lastNight = false;
   private ambT = 0;
   /** Background layers follow the clock, the weather and fires near the middle of the screen. */
@@ -110,6 +119,7 @@ export class Game {
           <div id="mmhost"></div>
           <div id="selbar"></div>
           <div id="card"></div>
+          <div id="wheel"></div>
           <div id="boxsel"></div>
           <div id="arrows"></div>
           <div id="zoombtns"><button data-z="in" title="Zoom in (+)">+</button><button data-z="out" title="Zoom out (−)">−</button></div>
@@ -314,6 +324,7 @@ export class Game {
     this.renderLog();
   }
   private cmd(c: Command) {
+    if (c.c === 'move' || c.c === 'act' || c.c === 'attack') this.ordersGiven++;
     const err = this.sess.command(c);
     if (err) this.toast(err, false, undefined, false);
     else if (c.c === 'drive' || c.c === 'route') audio.engine(0.55);
@@ -334,6 +345,10 @@ export class Game {
     if (this.logOpen) { this.toggleLog(false); return; }
     const hit = this.renderer.pick(x, y);
     const v = this.sess.view();
+    // a tap beside the command wheel only closes it
+    if (this.wheelAt && this.selBuilding >= 0 && !this.cardFull && !(hit.k === 'building' && hit.b.id !== this.selBuilding)) {
+      this.selBuilding = -1; this.wheelAt = null; this.refresh(true); return;
+    }
     if (this.mode === 'tail') {
       if (hit.k === 'unit' && !this.mine(hit.u)) { this.cmd({ c: 'tail', units: [...this.sel], target: hit.u.id }); this.toast(`Tailing ${hit.u.name}. They hold fire and keep their distance.`); this.setMode('none'); }
       else this.toast('Tap the rival to shadow.');
@@ -407,6 +422,8 @@ export class Game {
     }
     if (hit.k === 'building') {
       this.selBuilding = this.selBuilding === hit.b.id ? -1 : hit.b.id;
+      this.wheelAt = touchUi() && this.sel.size ? { x, y } : null;
+      this.cardFull = false;
       this.refresh(true);
       return;
     }
@@ -586,7 +603,7 @@ export class Game {
       const same = this.tab === b.dataset.tab;
       this.tab = b.dataset.tab!;
       // on phones the panel is a bottom sheet: tapping the open tab again folds it
-      this.sheetOpen = innerWidth <= 820 ? !(same && this.sheetOpen) : true;
+      this.sheetOpen = foldingSide() ? !(same && this.sheetOpen) : true;
       $$('#tabs button', r).forEach((x) => x.classList.toggle('on', x === b));
       $$('.pane', r).forEach((p) => p.classList.toggle('on', p.id === 'p-' + this.tab));
       $('#side', r).classList.toggle('open', this.sheetOpen);
@@ -616,9 +633,12 @@ export class Game {
     $('#side', r).addEventListener('click', delegate);
     $('#selbar', r).addEventListener('click', delegate);
     $('#card', r).addEventListener('click', delegate);
+    $('#wheel', r).addEventListener('click', delegate);
     $('#overlay', r).addEventListener('click', delegate);
   }
 
+  /** How many orders the player has given: after a few the reminder line under the buttons goes away on phones. */
+  private ordersGiven = 0;
   private onUiAction(e: Event) {
     audio.unlock();
     const t = (e.target as HTMLElement).closest<HTMLElement>('[data-a]');
@@ -670,6 +690,7 @@ export class Game {
       case 'stopRoute': this.cmd({ c: 'stopRoute', v: this.selVehicle }); return;
       case 'hostage': this.cmd({ c: 'hostage', unit: id, what: t.dataset.v as 'interrogate' }); return;
       case 'closeCard': this.selBuilding = -1; break;
+      case 'cardFull': this.cardFull = true; break;
       case 'walk': { const b = v.buildings[this.selBuilding]; if (b) this.cmd({ c: 'move', units, x: b.door.x, y: b.door.y }); this.selBuilding = -1; break; }
       case 'goto': { const b = v.buildings[id]; if (b) { this.renderer.centerOnTile(b.door.x, b.door.y); this.selBuilding = id; } break; }
       case 'backdrop': // only a tap outside the dialog closes it
@@ -1056,7 +1077,7 @@ export class Game {
       <button class="x" data-a="none" title="Deselect (Esc)">×</button>
       <div class="acts"><span class="lbl">Stance</span>
         <div class="seg" title="Aggression">${STANCES.map((s) => `<button class="${stance === s.k ? 'on' : ''}" data-a="stance" data-v="${s.k}" title="${esc(s.hint)}">${s.label}</button>`).join('')}</div>
-        <button class="btn ${retreat ? 'gold' : ''}" data-a="retreat" data-v="${retreat ? 0 : 1}" title="Fall back to the nearest of our buildings below 30% health">Flee when hurt ${retreat ? 'ON' : 'OFF'}</button>
+        <button class="btn ${retreat ? 'gold' : ''}" data-a="retreat" data-v="${retreat ? 0 : 1}" title="Fall back to the nearest of our buildings below 30% health">Flee<span class="long"> when hurt</span> ${retreat ? 'ON' : 'OFF'}</button>
       </div>
       <div class="acts"><span class="lbl">Orders</span>
         <button class="btn" data-a="patrol" title="Walk a loop between spots you tap, fighting what comes along">Patrol…</button>
@@ -1066,6 +1087,7 @@ export class Game {
         ${squadBtn}
       </div>
       <div class="hint">Tap a <b>building</b> for jobs · the <b>street</b> to walk there · a <b>rival</b> to attack</div>`);
+    bar.classList.toggle('learned', this.ordersGiven >= 3);
     bar.classList.add('show');
   }
 
@@ -1073,7 +1095,7 @@ export class Game {
     const card = $('#card', this.root);
     const b = v.buildings[this.selBuilding];
     this.root.classList.toggle('has-card', !!b);
-    if (!b) { setHtml(card, ''); card.classList.remove('show'); return; }
+    if (!b) { setHtml(card, ''); card.classList.remove('show'); const w = $('#wheel', this.root); setHtml(w, ''); w.classList.remove('show'); this.wheelAt = null; return; }
     const fam = v.families[this.sess.fam];
     const def = BTYPES[b.type];
     const us = this.selectedUnits().filter((u) => u.loc !== 'jail');
@@ -1137,6 +1159,22 @@ export class Game {
     if (b.type === 'bank') extra += `<div class="sub mute">Vault: about ${money(b.safe)}. ${night ? 'Closed for the night.' : 'Open for business — too many witnesses.'}</div>`;
     if (!us.length && !own && !extra) acts.push('<div class="hint">Select crew first, then choose what to do here.</div>');
     const title = b.type === 'hq' ? `★ ${esc(b.name)}` : `${def.icon} ${esc(b.name)}`;
+    const wheel = $('#wheel', this.root);
+    const wheelActs = acts.filter((h) => h.startsWith('<button'));
+    if (this.wheelAt && !this.cardFull && us.length && wheelActs.length) {
+      const items = [...wheelActs.slice(0, 7), `<button class="btn more" data-a="cardFull" title="Everything about this place">ⓘ ${esc(b.name.length > 14 ? def.name : b.name)}</button>`];
+      const vw = $('#view', this.root).clientWidth, vh = $('#view', this.root).clientHeight;
+      const R = Math.min(92, Math.max(70, 26 + items.length * 10));
+      const cx = Math.min(vw - R * 1.45 - 58, Math.max(R * 1.45 + 58, this.wheelAt.x)), cy = Math.min(vh - R - 26, Math.max(R + 26, this.wheelAt.y));
+      setHtml(wheel, `<div class="hub" style="left:${cx}px;top:${cy}px"></div>` + items.map((h, i) => {
+        const a = -Math.PI / 2 + (i / items.length) * Math.PI * 2;
+        return h.replace('<button class="btn', `<button style="left:${Math.round(cx + Math.cos(a) * R * 1.45)}px;top:${Math.round(cy + Math.sin(a) * R)}px" class="wbtn btn`);
+      }).join(''));
+      wheel.classList.add('show');
+      card.classList.remove('show');
+      return;
+    }
+    setHtml(wheel, ''); wheel.classList.remove('show');
     setHtml(card, `<button class="x" data-a="closeCard">×</button><h3>${title}</h3><div class="meta">${meta.join(' · ')}</div>${prog}<div class="acts">${acts.join('')}</div>${extra}`);
     card.classList.add('show');
   }
