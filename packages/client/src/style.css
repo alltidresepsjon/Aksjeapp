@@ -494,3 +494,11 @@ h4.sub { margin: 14px 0 6px; color: var(--gold); font-family: Limelight, serif; 
 #adv-tut.mini .skip { display: none; }
 @media (max-height: 500px) and (pointer: coarse) { #selbar .more { display: none !important; } }
 #adv-tut.mini small { white-space: nowrap; }
+/* no double-tap zoom wait on buttons; no grey flash */
+button, [data-a], [data-card], [data-tab] { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+@media (pointer: coarse) {
+  #selbar .more { top: 5px; padding: 1px 10px; line-height: 20px; }
+  #selbar .x { top: 2px; }
+  #selbar:not(.slim) .selhead { min-height: 26px; margin-bottom: 8px; }
+}
+@media (max-height: 500px) and (pointer: coarse) { #selbar .x { top: 50%; } }
