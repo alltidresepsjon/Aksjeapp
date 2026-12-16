@@ -237,4 +237,57 @@ describe('one Port Halloran', () => {
     w.s.families.P.money = start + 2600; run(w, 1);
     expect(o.done).toBe(true);
   });
+  it('drives crates from Canal Docks to a Foundry speakeasy, saved and loaded halfway, and books them once', () => {
+    let w = newCity(12);
+    activateChapter(w); winChapter(w); next(w); winChapter(w); next(w);
+    expect(currentChapter(w)!.id).toBe('c3');
+    const s0 = w.s;
+    const pier = s0.buildings.find((b) => b.type === 'pier' && b.district === 2 && !b.owner)!;
+    expect(pier).toBeTruthy();
+    // a speakeasy behind the grocery next to the bakery, on Foundry Street (district 0)
+    const front = s0.buildings.find((b) => b.district === 0 && BTYPES[b.type].front && !b.owner)!;
+    front.owner = 'P'; front.racket = 'speakeasy'; front.stock = 0;
+    front.manager = { name: 'Sal Moretti', skill: 2, wage: 10, fee: 0 };
+    // the chapter's truck, a driver, loaded at the pier after dark
+    const truck = s0.vehicles.find((v) => v.fam === 'P' && v.model === 'truck' && !v.dead)!;
+    expect(truck).toBeTruthy();
+    const p0 = w.pf.nearestWalkable(pier.door);
+    truck.x = p0.x; truck.y = p0.y; truck.path = [];
+    const driver = s0.units.find((u) => u.fam === 'P' && !u.hero && w.active(u))!;
+    driver.loc = 'street'; driver.x = truck.x; driver.y = truck.y;
+    expect(w.command('P', { c: 'board', units: [driver.id], v: truck.id })).toBeNull();
+    run(w, 1);
+    while (!w.night()) w.tick();
+    s0.families.P.money = Math.max(s0.families.P.money, 500);
+    expect(w.command('P', { c: 'cargo', v: truck.id, b: pier.id, op: 'load' })).toBeNull();
+    run(w, 1);
+    const crates = truck.cargo;
+    expect(crates).toBeGreaterThan(0);
+    const delivered0 = s0.families.P.delivered;
+    const obj = () => w.s.objectives.find((o) => o.id === 'c3.o3')!;
+    // off to Foundry Street
+    expect(w.command('P', { c: 'cargo', v: truck.id, b: front.id, op: 'unload' })).toBeNull();
+    const open = w.s.open!;
+    const onOpen = (x: number, y: number) => { const i = Math.floor(y) * w.map.w + Math.floor(x); const m = w.map.dmask[i]; return !m || (m & open) !== 0; };
+    const startDist = Math.hypot(truck.x - front.door.x, truck.y - front.door.y);
+    expect(startDist).toBeGreaterThan(20);
+    let t = 0;
+    while (Math.hypot(truck.x - front.door.x, truck.y - front.door.y) > startDist / 2 && t++ < 20000) { w.tick(); expect(onOpen(truck.x, truck.y)).toBe(true); }
+    expect(w.vehicle(truck.id)!.cargo).toBe(crates);
+    // save while it drives, load, and carry on in the loaded city
+    const saved = JSON.parse(JSON.stringify(citySave(w)));
+    w = loadCity(saved);
+    const v2 = w.vehicle(truck.id)!;
+    expect(v2.cargo).toBe(crates);
+    expect(v2.path.length).toBeGreaterThan(0);
+    t = 0;
+    while (v2.cargo > 0 && t++ < 20000) { w.tick(); expect(onOpen(v2.x, v2.y)).toBe(true); }
+    expect(v2.cargo).toBe(0);
+    expect(w.s.families.P.delivered - delivered0).toBe(crates);
+    expect(w.s.buildings[front.id].stock).toBe(crates);
+    // nothing is booked twice afterwards
+    run(w, HOUR);
+    expect(w.s.families.P.delivered - delivered0).toBe(crates);
+    expect(obj().progress).toBe(`${Math.min(10, crates)}/10`);
+  });
 });

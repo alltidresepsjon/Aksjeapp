@@ -45,7 +45,9 @@ class Bot {
   get saving() { return this.s.objectives.some((o) => !o.done && o.def.k === 'cash'); }
   get reserve() {
     const needCar = this.s.objectives.some((o) => !o.done && (o.def.k === 'car' || o.def.k === 'kidnap')) && !this.s.vehicles.some((v) => !v.dead && v.fam === P && v.model !== 'truck');
-    return (this.saving ? (this.s.flags.startMoney ?? 0) + 2500 : 0) + (needCar ? 650 : 0);
+    // a war chest is counted from the chapter start, less any advance from the bank
+    const chest = this.saving ? (this.s.flags.startMoney ?? 0) + (this.s.camp?.advance ?? 0) + 2500 : 0;
+    return chest + (needCar ? 650 : 0);
   }
   get fam() { return this.s.families[P]; }
   get hq() { return this.w.hqOf(P); }
@@ -342,7 +344,7 @@ class Bot {
     }
     if (crew.length < 9 && s.ads.length) {
       const best = [...s.ads].sort((a, b) => (b.stats.muscle + b.stats.aim) - (a.stats.muscle + a.stats.aim))[0];
-      if (f.money > best.fee + (crew.length < 6 ? 250 : 900) + this.reserve) this.cmd({ c: 'hire', ad: best.id });
+      if (f.money > best.fee + (crew.length < 6 ? 250 : 900) + (crew.length < 6 ? 0 : this.reserve)) this.cmd({ c: 'hire', ad: best.id });
     }
   }
 
@@ -368,7 +370,7 @@ class Bot {
   /** Spare fronts get a gambling den: it needs no supplies. */
   rackets() {
     const s = this.s;
-    if (this.fam.money < 900 || s.tick % 100) return;
+    if (this.fam.money < 900 + this.reserve || s.tick % 100) return;
     const front = s.buildings.find((b) => b.owner === P && BTYPES[b.type].front && !b.racket && !b.burned);
     if (!front) return;
     if (!front.manager) { if (front.candidates.length) this.cmd({ c: 'manager', b: front.id, idx: 0 }); return; }
@@ -437,8 +439,9 @@ function playWorld(def: ChapterDef, w: World, seed: number): { a: Attempt; w: Wo
   w.book = (f, k, amount, what) => { if (f === P) { books[k] = (books[k] ?? 0) + amount; if (k === 'income') { const b = w.s.buildings.find((x) => x.name === what); const key = b ? (b.racket ?? b.type) : String(what); byWhat[key] = (byWhat[key] ?? 0) + amount; } } book(f, k, amount, what); };
   if (TRACE_FINE) { const k = w.kill.bind(w); w.kill = (t, by) => { if (t.tag || t.fam === P) console.log(`   d${w.s.day} ${w.s.hour.toFixed(1)} ` + `   KILL ${t.name} [${t.order.k}${(t.order as { act?: string }).act ?? ''} ${w.wanted?.get?.(t.id) ?? ''}] at ${w.nearestStreet(t)} by ${by ? `${by.name} (${by.fam}) order ${by.order.k} loc ${by.loc}` : 'nobody'}`); k(t, by); }; }
   const startCrew = w.s.units.filter((u) => u.fam === P).length;
+  const doneAt: Record<string, string> = {};
   while (!w.s.result && w.s.day - day0 < MAX_DAYS) {
-    if (w.s.tick % 10 === 0) bot.think();
+    if (w.s.tick % 10 === 0) { bot.think(); for (const o of w.s.objectives) if (o.done && !doneAt[o.id]) doneAt[o.id] = `d${w.s.day} ${Math.floor(w.s.hour)}h`; }
     if (TRACE_FINE) { const r = w.s.units.find((u) => u.tag === 'runner'); if (r && (r as { _l?: string })._l !== r.loc + r.heldBy) { console.log(`   runner -> ${r.loc} held:${r.heldBy} hp ${Math.round(r.hp)} t${w.s.tick} killed:${w.s.flags['killed:runner'] ?? 0}`); (r as { _l?: string })._l = r.loc + r.heldBy; } }
     if (TRACE && w.s.tick % (TRACE_FINE ? 20 : 100) === 0) {
       const c = w.s.units.filter((u) => u.fam === P && u.loc !== 'dead');
@@ -454,13 +457,13 @@ function playWorld(def: ChapterDef, w: World, seed: number): { a: Attempt; w: Wo
     w,
     a: {
       chapter: def.id, seed, result, text: s.result?.text ?? '', day: s.day, hour: Math.floor(s.hour),
-      objectives: s.objectives.map((o) => `${o.done ? '✔' : o.failed ? '✘' : '·'} ${o.optional ? '(opt) ' : ''}${o.text}${o.progress ? ` [${o.progress}]` : ''}`),
+      objectives: s.objectives.map((o) => `${o.done ? '✔' : o.failed ? '✘' : '·'} ${o.optional ? '(opt) ' : ''}${o.text}${o.progress ? ` [${o.progress}]` : ''}${doneAt[o.id] ? ` (${doneAt[o.id]})` : ''}`),
       dead: s.units.filter((u) => u.fam === P && u.loc === 'dead').length, crew: startCrew,
       money: Math.round(s.families[P].money),
       incomeBy: Object.entries(byWhat).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} $${Math.round(v)}`).join(', '),
       owned: w.s.buildings.filter((b) => b.owner === P).length,
       money0: Math.round(w.s.flags.startMoney ?? 0),
-      flow: [...Object.entries(books).map(([k, v]) => `${k} ${k === 'income' ? '+' : '-'}$${Math.round(v)}`), ...[...bot.spend.entries()].filter(([k]) => !['manager', 'racket', 'buyCar'].includes(k)).map(([k, v]) => `${k} -$${Math.round(v)}`)].join(', '),
+      flow: [...Object.entries(books).map(([k, v]) => `${k} ${k === 'income' ? '+' : '-'}$${Math.round(v)}`), ...[...bot.spend.entries()].filter(([k]) => !!process.env.FLOW || !['manager', 'racket', 'buyCar'].includes(k)).map(([k, v]) => `${k} -$${Math.round(v)}`)].join(', '),
       errors: [...bot.errors.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6),
     },
   };
@@ -582,12 +585,12 @@ for (const diff of diffs) {
     continue;
   }
   if (args.includes('--city')) {
-    const { done, log, w } = runCity(diff, tries, 7);
+    const { done, log, w } = runCity(diff, tries, args.includes('--seed') ? +args[args.indexOf('--seed') + 1] : 7);
     console.log(`\n=== ${diff.toUpperCase()} (one city) ===`);
     for (const a of log) {
       console.log(`\n${a.chapter}: ${a.result.toUpperCase()} on day ${a.day} ${String(a.hour).padStart(2, '0')}:00, money $${a.money}, ${a.dead}/${a.crew} dead, owns ${a.owned}${a.text ? ` — ${a.text}` : ''}`);
       for (const o of a.objectives) console.log('   ' + o);
-      if (a.result !== 'won') console.log(`   money: start $${a.money0}, ${a.flow}\n   refused: ` + a.errors.map(([e, n]) => `${e} (${n}×)`).join('; '));
+      if (a.result !== 'won' || process.env.FLOW) console.log(`   money: start $${a.money0}, ${a.flow}\n   refused: ` + a.errors.map(([e, n]) => `${e} (${n}×)`).join('; '));
     }
     summary.push(`${diff} (city): ${done}/${CHAPTERS.length} chapters` + (done < CHAPTERS.length ? `, stuck on ${CHAPTERS[done].id} ${CHAPTERS[done].title}` : `, campaign finished, save ${(JSON.stringify(citySave(w)).length / 1024).toFixed(0)} KB`));
     continue;

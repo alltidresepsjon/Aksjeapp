@@ -32,6 +32,12 @@ Kampanjen spilles i én sammenhengende by. De sju kapitlene er bydeler i samme k
 3. `toSafehouse` / `toBriefing`: fasene `report → safehouse → briefing → mission`.
 4. Forskudd fra onkel Tommaso (`advance`): én gang per kapittel, når du har under $250, eller mindre enn en bil koster og et mål krever bil. Det trekkes fra neste belønning.
 
+**Dager** telles fra byklokka: `campaignDays(w) = camp.dayOffset + s.day`. Seks kapitler avsluttet samme dag gir fortsatt dag 1, og etter midnatt blir det dag 2. Hall of Fame bruker det samme tallet. En flyttet v1-lagring får `dayOffset`, så de gamle dagene beholdes.
+
+**Regnskap:** `dailyBooks()` gir `{ places, gross, wages, net }` per dag. Kapittelrapporten, Businesses-fanen og netto i toppstripa bruker samme funksjon og samme format: «2 properties · $110 gross · $24 wages · $86 net a day». Places teller alle steder som tjener penger, også hovedkvarteret. Wages er lønn til aktive folk pluss bestyrere. Tallene er beregnet, ikke faktiske, og merkes «estimated».
+
+**Kapittel 3** har målet «War chest: +$2,500 cash». Det teller vekst i saldo siden kapittelstart, minus forskudd fra onkel Tommaso. Kjøp, lønn og bøter trekker altså ned.
+
 Rivalene utvider seg bare i kapitlets bydel (`World.focusDistrict()`). De slutter å ta ledige butikker når de eier taket sitt + 3 der, men kan fortsatt angripe deg der.
 
 ## Lagring
@@ -49,15 +55,38 @@ Rivalene utvider seg bare i kapitlets bydel (`World.focusDistrict()`). De slutte
 ## Grensesnitt (mobil liggende først)
 
 - **Toppstripe:** penger og netto per dag, dag og klokke, bydelen kameraet står over, heat, rykte, fart og Overview.
-- **Målpanel** oppe til venstre: kan felles sammen. Trykk på et mål for å finne det.
+- **Målpanel** oppe til venstre: kan felles sammen. Trykk på et mål for å finne det. Under leksjonene vises bare ett aktivt mål med kort tittel («Control 4 businesses 0/4») og «+N». Trykk på overskriften for å se alle. Hele teksten står i Goals.
+- **Leksjonen i bygningskortet:** Er et bygningskort åpent, står leksjonens instruks øverst i kortet («Lesson 2 of 7: Press Extort…»), og boblen skjules. Den kommer tilbake når kortet lukkes.
 - **Minikart** nede til venstre: felles sammen på telefon som standard. «Map» åpner hele bykartet.
-- **Portrettstripe:** trykk for å velge, dobbelttrykk for å sentrere.
+- **Portrettstripe:** trykk for å velge, dobbelttrykk for å sentrere. Den ligger mellom minikartet og handlingslinja og kan rulles sidelengs. Skygger i kantene viser at det er mer. Testet med 8 folk og 4 biler ved 568×320, 667×375 og 844×390: alle nås, er minst 44 px og dekkes ikke av andre knapper.
 - **Handlingslinje** med «More», og et kompakt bygningskort.
 - **Overview** har fanene Crew, Businesses (med filtre), Herald og Goals.
 - **Snur du telefonen til stående**, pauses spillet, og du får beskjed om å snu den tilbake.
 
 ## Kommandoer
 
-- `npm test`: 50 tester, blant annet overgangen Foundry → Mercer, lagring, flytting av v1-lagring, forskudd og mål.
+- `npm test`: 55 tester, blant annet overgangen Foundry → Mercer, lagring, flytting av v1-lagring, forskudd og mål.
 - `npm run autoplay -- --city easy normal hard --tries 3`: hele kampanjen i én by. Et tap går tilbake til sjekkpunktet.
 - `npm run autoplay -- --each normal`: hvert kapittel for seg på det gamle, separate kartet.
+- `--seed N` velger startverdi, standard 7. `FLOW=1` skriver pengestrømmen også for vunne kapitler.
+
+## Test 02: transport fra Canal Docks
+
+Testen «drives crates from Canal Docks…» i `city.test.ts` og en tilsvarende kjøring i nettleseren:
+
+- En lastebil med 14 kasser kjører fra Pier 9 i Canal Docks til en speakeasy i Foundry.
+- Spillet lagres og lastes inn mens bilen kjører. Etterpå er det samme bil, samme last og samme rute.
+- Bilen kjører bare på åpne gater (0 punkter utenfor).
+- Leveransen bokføres én gang: 14 levert, målet 10/10. Seks sekunder senere er tallet fortsatt 14.
+
+## Automatisk spiller etter Test 02
+
+Med målet «vekst i saldo» brukte den automatiske spilleren for mye på racketer i kapittel 3. Den sparer nå til krigskassa (startsaldo + forskudd + $2,500) før den starter flere racketer, men ansetter fortsatt opp til 6 folk.
+
+| Lett, by | Startverdi 7 | 9 | 10 |
+|---|---|---|---|
+| Før Test 02 | 7/7 | 7/7 | 7/7 |
+| Etter Test 02, før retting | 6/7 | 4/7 | 4/7 |
+| Nå | 6/7 | 6/7 | 6/7 |
+
+Kapittel 7 (drepe Victor Kessler) feiler også i den gamle versjonen med startverdi 8, så det er en svakhet i den automatiske spilleren og ikke i spillet. Normal stopper på kapittel 5 som før. Vanskelig kapittel 2 vinnes bare 1 av 3 ganger, også i den gamle versjonen.
