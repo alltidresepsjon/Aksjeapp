@@ -129,7 +129,7 @@ export class Game {
         <div id="modehint"></div>
         <div id="boxsel"></div>
         <div id="mm"><div id="mmhost"></div><div class="mmbtns"><button data-mm="city" title="City map (M)">Map</button><button data-z="in" title="Zoom in (+)" aria-label="Zoom in">+</button><button data-z="out" title="Zoom out (−)" aria-label="Zoom out">−</button><button data-mm="fold" class="fold" title="Fold the minimap" aria-label="Fold">◂</button></div></div>
-        <div id="strip"></div>
+        <div id="strip"></div><button id="strip-more" class="strip-more" aria-label="More people and cars">›</button>
         <div id="ctx"></div>
         <div id="more"></div>
         <div id="card"></div>
@@ -661,6 +661,13 @@ export class Game {
       if ((e.target as HTMLElement).closest('[data-mode-cancel]')) this.setMode('none');
       if ((e.target as HTMLElement).closest('[data-mode-go]')) this.startPatrol();
     };
+    $('#strip', r).addEventListener('scroll', () => {
+      const st = $('#strip', r);
+      st.classList.toggle('more-r', st.scrollLeft + st.clientWidth < st.scrollWidth - 2);
+      st.classList.toggle('more-l', st.scrollLeft > 2);
+      this.stripArrow();
+    }, { passive: true });
+    $('#strip-more', r).addEventListener('click', () => { const st = $('#strip', r); st.scrollBy({ left: st.clientWidth * 0.8, behavior: 'smooth' }); });
     $('#strip', r).addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
       const v = this.sess.view();
@@ -890,6 +897,7 @@ export class Game {
     }
     strip.classList.toggle('more-r', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 2);
     strip.classList.toggle('more-l', strip.scrollLeft > 2);
+    this.stripArrow();
     r.classList.toggle('has-card', this.selBuilding >= 0);
     const affordable = v.ads.filter((a) => a.fee <= fam.money).length;
     const badge = $('#ov-badge', r);
@@ -1042,6 +1050,17 @@ export class Game {
   private lastSaveDay = 0;
   private tutStep = -1;
   private tutT = 0;
+
+  /** A faint arrow at the right end of the portrait strip while people or cars are hidden past the edge. */
+  private stripArrow() {
+    const r = this.root, st = $('#strip', r), btn = $('#strip-more', r);
+    const more = st.classList.contains('more-r') && st.offsetWidth > 0;
+    btn.classList.toggle('show', more);
+    if (!more) return;
+    btn.style.left = Math.round(st.offsetLeft + st.offsetWidth - 26) + 'px';
+    btn.style.top = Math.round(st.offsetTop) + 'px';
+    btn.style.height = Math.round(st.offsetHeight) + 'px';
+  }
   private lessonOn() { return this.tutStep >= 0 && !!$('#adv-tut', this.root).className; }
   private tutorial(v: ViewState) {
     const el2 = $('#adv-tut', this.root);
@@ -1151,6 +1170,7 @@ export class Game {
     const showPaused = this.sess.paused && !this.revealing && !$('#overlay', r).innerHTML && !this.rotPaused;
     r.classList.toggle('paused', this.sess.paused);
     $('#paused', r).classList.toggle('show', showPaused);
+    this.root.classList.toggle('is-paused', showPaused);
     $('#paused-why', r).textContent = this.pausedWhy;
     r.classList.toggle('night', nightFactor(v.hour) > 0.5);
   }
@@ -1439,7 +1459,9 @@ export class Game {
     if (b.type === 'amusement') extra += `<div class="sub mute">Run it clean and the whole city likes you better every day. Hide a gambling den behind it and it pays more, but people notice.</div>`;
     if (b.type === 'bank') extra += `<div class="sub mute">Vault: about ${money(b.safe)}. ${night ? 'Closed for the night.' : 'Open for business — too many witnesses.'}</div>`;
     const hint = !us.length && this.selVehicle < 0 ? '<div class="hint">Pick people from the portraits below, then choose what to do here.</div>' : '';
-    const title = b.type === 'hq' ? `★ ${esc(b.name)}` : `${def.icon} ${esc(b.name)}`;
+    // the street already stands in the line under the title, so "(Canal St)" is dropped from the name
+    const shortName = b.name.replace(/\s*\(([^)]*)\)\s*$/, (m, inner: string) => (b.street.includes(inner) || inner.includes(b.street) ? '' : m));
+    const title = b.type === 'hq' ? `★ ${esc(shortName)}` : `${def.icon} ${esc(shortName)}`;
     // the first few jobs show at once; the rest (managers, rackets, guards, shop) behind "More"
     const shown = acts.slice(0, 4), rest = acts.slice(4);
     const moreBody = rest.join('') + extra;

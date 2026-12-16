@@ -90,3 +90,14 @@ Med målet «vekst i saldo» brukte den automatiske spilleren for mye på racket
 | Nå | 6/7 | 6/7 | 6/7 |
 
 Kapittel 7 (drepe Victor Kessler) feiler også i den gamle versjonen med startverdi 8, så det er en svakhet i den automatiske spilleren og ikke i spillet. Normal stopper på kapittel 5 som før. Vanskelig kapittel 2 vinnes bare 1 av 3 ganger, også i den gamle versjonen.
+
+## Test 03: hovedmeny, bygningskort og portrettstripe
+
+- **Hovedmeny:** `Blood_Debt_Menu.css` fra testrapporten ligger nederst i `style.css`. På lave, liggende skjermer står logoen til venstre og knappene til høyre. Rekkefølge, grafikk og handlinger er uendret. Testet ved 568×320, 667×375, 844×390 og 932×430, med og uten lagret kampanje, og med 47 px simulert skjermutskjæring: alle 4 eller 5 menyvalg er synlige uten rulling.
+- **Bygningskort:**
+  - Gatenavnet i parentes fjernes fra tittelen når adressen allerede står under («Five-Cent Grocer (Canal St)» blir «Five-Cent Grocer»).
+  - Tittelen holdes på én linje på lave skjermer.
+  - Ved 568×320 er kortet tettere, og under en leksjon skjules adresselinjen.
+  - Alle 508 bygningskort i kapittel 7 er sjekket ved tre skjermstørrelser: ingen knapperad klippes.
+- **Portrettstripe:** En svak pil (›) ytterst til høyre vises når flere folk eller biler er utenfor skjermen. Den skjules når siste bil er synlig. Trykk på pila ruller videre.
+- **Meldingen fra onkel Tommaso** skjules på telefon når et bygningskort er åpent, og på de smaleste skjermene når spillet er pauset. Ellers ble den klemt eller dekket. Meldingen står fortsatt i loggen hans.
