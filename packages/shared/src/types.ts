@@ -227,7 +227,8 @@ export interface Ad {
   wage: number;
 }
 
-export interface NewsItem { day: number; hour: number; text: string; big: boolean; fam?: FamId }
+/** topic: one outcome (a boss's death, a robbed vault); a later item on the same topic replaces the earlier one. */
+export interface NewsItem { day: number; hour: number; text: string; big: boolean; fam?: FamId; topic?: string }
 
 export type GameEvent =
   | { id: number; k: 'shot'; x: number; y: number; tx: number; ty: number; w: WeaponId; hit: boolean; fam: FamId; t?: number }
@@ -273,7 +274,7 @@ export interface Objective {
 export interface Stamp { day: number; hour: number }
 
 export type ScriptAction =
-  | { k: 'news'; text: string; big?: boolean }
+  | { k: 'news'; text: string; big?: boolean; topic?: string }
   | { k: 'toast'; text: string }
   | { k: 'wave'; fam: FamId; n: number; tag: string; edge: 'N' | 'S' | 'E' | 'W'; weapon?: WeaponId; car?: boolean }
   | { k: 'flag'; name: string };
@@ -305,6 +306,9 @@ export interface CampaignState {
   familyName: string;
   stats: { days: number; kills: number; lost: number; earned: number };
   lastReport: CityReport | null;
+  /** News and called-off reactions from the goal that ended the chapter, kept until the chapter is settled. */
+  endNews?: string[];
+  endSkipped?: string[];
   /** Hall of Fame entry written. */
   fame: boolean;
   /** An advance on the next payout (taken when a goal cannot be paid for): repaid from the next chapter's reward. */
@@ -337,6 +341,10 @@ export interface CityReport {
   cars: number;
   day: number;
   hour: number;
+  /** The papers on the night the chapter ended: news the last goal set off. */
+  headlines?: string[];
+  /** Reactions the last goal would have set off, called off because the chapter was over (no one is put on a stopped map). */
+  skipped?: string[];
 }
 
 export interface WorldState {

@@ -209,7 +209,7 @@ export const CHAPTERS: ChapterDef[] = [
       { id: 'o2', text: 'Optional: take the Blue Heron', short: 'Take the Blue Heron', def: { k: 'capture', tag: 'heron' }, optional: true },
     ],
     script: [
-      { on: 'o1', do: [{ k: 'news', text: 'MICK DOYLE FOUND DEAD ON LARKIN AVE', big: true }, { k: 'wave', fam: 'D', n: 4, tag: 'hq', edge: 'N' }] },
+      { on: 'o1', do: [{ k: 'news', text: 'MICK DOYLE FOUND DEAD ON LARKIN AVE', big: true, topic: 'kill:mick' }, { k: 'wave', fam: 'D', n: 4, tag: 'hq', edge: 'N' }] },
     ],
     slots: 5, startHour: 10, gift: ['sedan'], minCash: 1200, bribeMult: 1, reward: 600,
     news: ['Bathtub gin floods Canal Docks; Dry agents "baffled"', 'Witness names Mick Doyle in the Corrado killing', ],
@@ -245,7 +245,7 @@ export const CHAPTERS: ChapterDef[] = [
     ],
     script: [
       { at: { day: 1, hour: 21 }, do: [{ k: 'wave', fam: 'D', n: 3, tag: 'hq', edge: 'E' }] },
-      { on: 'o2', do: [{ k: 'news', text: 'DOYLE GANG FINISHED — HALL FALLS TO CORRADO CREW', big: true }] },
+      { on: 'o2', do: [{ k: 'news', text: 'DOYLE GANG FINISHED — HALL FALLS TO CORRADO CREW', big: true, topic: 'finished:D' }] },
     ],
     slots: 6, startHour: 9, gift: [], minCash: 1500, bribeMult: 1, reward: 800,
     news: ['Doyle Gang "in mourning", vows revenge on Corrado upstart', 'Kessler Outfit buys up half of Uptown'],
@@ -280,7 +280,7 @@ export const CHAPTERS: ChapterDef[] = [
       { id: 'o3', text: 'Optional: take the Golden Wheel casino', short: 'Take the Golden Wheel', def: { k: 'capture', tag: 'kcasino' }, optional: true },
     ],
     script: [
-      { on: 'o2', do: [{ k: 'news', text: 'SAFE-CRACKERS EMPTY FIRST HALLORAN VAULT', big: true }, { k: 'wave', fam: 'K', n: 4, tag: 'hq', edge: 'N', weapon: 'tommy' }] },
+      { on: 'o2', do: [{ k: 'news', text: 'SAFE-CRACKERS EMPTY FIRST HALLORAN VAULT', big: true, topic: 'rob:bank' }, { k: 'wave', fam: 'K', n: 4, tag: 'hq', edge: 'N', weapon: 'tommy' }] },
     ],
     slots: 6, startHour: 8, gift: [], minCash: 1500, bribeMult: 1.5, reward: 1000,
     news: ['Doyle ledger "missing," say police', 'Kessler buys a third hotel; mayor attends the opening'],
@@ -318,7 +318,7 @@ export const CHAPTERS: ChapterDef[] = [
     ],
     script: [
       { at: { day: 2, hour: 22 }, do: [{ k: 'wave', fam: 'K', n: 4, tag: 'hq', edge: 'S', weapon: 'tommy', car: true }, { k: 'news', text: 'Kessler cars seen massing on the Heights', big: true }] },
-      { on: 'o1', do: [{ k: 'news', text: 'VICTOR KESSLER SLAIN — CITY HOLDS ITS BREATH', big: true }] },
+      { on: 'o1', do: [{ k: 'news', text: 'VICTOR KESSLER SLAIN — CITY HOLDS ITS BREATH', big: true, topic: 'kill:victor' }] },
     ],
     slots: 8, startHour: 9, gift: [], minCash: 2000, bribeMult: 1.2, reward: 0,
     news: ['Bank job stuns financial district', 'Kessler: "I am a legitimate businessman"'],

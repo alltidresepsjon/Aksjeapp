@@ -113,3 +113,15 @@ En butikk du kjøper (`b.how === 'buy'`), gir varige fordeler så lenge du eier 
 | Lojal eier | Rivaler bruker 1/0,6 så lang tid på Extort eller Muscle in (`BOUGHT_RESIST`) |
 
 Tar en rival butikken, forsvinner fordelene, fordi `how` da blir `takeover` eller `extort`. Kjøpsknappen viser «no heat · +rep · +25% $». Bygningskortet viser «bought: loyal owner», og inntekten per dag i kortet, i Businesses og i rapporten tar med tillegget. «How to play» forklarer forskjellen på de tre måtene å ta en butikk på.
+
+## Slutthendelser (andre utviklingsrunde, del A)
+
+Før: `tick` kjørte skriptet (`runScript`) før målene (`checkObjectives`). Et mål som både utløste en skripthendelse og ga seier, satte bare `obj:<id>`. Etter seieren stoppet `tick` tidlig, så hendelsen kjørte aldri (c4.o1 «MICK DOYLE FOUND DEAD», c6.o2 bankranet, c7.o1 Victor). Testene i `test/endings.test.ts` feilet med denne koden.
+
+Nå:
+- `checkObjectives` går gjennom målene til ingenting endrer seg mer, så et mål som låses opp av et annet i samme runde, sees med en gang (c5: hallen og safen).
+- Tap kommer foran seier: et mislykket påkrevd mål eller tomt mannskap uten penger gir tap selv om siste mål ble nådd samtidig.
+- Nye mål kjører sine skripthendelser før seieren, nøyaktig én gang (`fired`). Tidsstyrte hendelser kjører som før, til sin tid.
+- Avslutter målet kapitlet, trykkes nyheten og lagres i `camp.endNews`. En bølge med nye fiender settes ikke ut på det stoppede kartet, men registreres som utgått i `camp.endSkipped`. `settleChapter` flytter begge inn i rapporten (`headlines`, `skipped`), som lagres i `lastReport`, så de vises også etter innlasting.
+- Én nyhet per utfall: nyheter har `topic` (`kill:mick`, `rob:bank.bank`, `finished:D`). Kapittelets egen overskrift erstatter spillets første melding om det samme.
+- Penger, premier og styrkeforhold i neste kapittel er ikke endret.

@@ -359,8 +359,13 @@ export class World {
   }
 
   // ---------- news & events ----------
-  news(text: string, big = false, fam?: FamId) {
-    this.s.news.unshift({ day: this.s.day, hour: Math.floor(this.s.hour), text, big, fam });
+  news(text: string, big = false, fam?: FamId, topic?: string) {
+    // one outcome, one story: a later item on the same topic (the chapter's own headline) replaces the first report
+    if (topic) {
+      const i = this.s.news.findIndex((n) => n.topic === topic);
+      if (i >= 0) this.s.news.splice(i, 1);
+    }
+    this.s.news.unshift({ day: this.s.day, hour: Math.floor(this.s.hour), text, big, fam, ...(topic ? { topic } : {}) });
     if (this.s.news.length > 60) this.s.news.pop();
   }
   ev(e: Omit<GameEvent, 'id'> & { k: GameEvent['k'] }) {
@@ -1048,7 +1053,7 @@ export class World {
           if (act === 'crack') {
             const amount = Math.round(b.safe);
             f.money += amount;
-            if (b.type === 'bank') { f.robbed += amount; this.repChange(u.fam, -6); this.news(`VAULT EMPTIED AT ${b.name.toUpperCase()}: $${amount.toLocaleString('en-US')} GONE`, true); }
+            if (b.type === 'bank') { f.robbed += amount; this.repChange(u.fam, -6); this.news(`VAULT EMPTIED AT ${b.name.toUpperCase()}: $${amount.toLocaleString('en-US')} GONE`, true, undefined, 'rob:' + b.tag); }
             else { b.cracked = true; this.s.flags['cracked:' + b.tag] = 1; this.news(`Safe at ${b.name} found open and empty`, false); }
             b.safe = 0;
             u.heat = Math.min(MAX_HEAT, u.heat + (b.type === 'bank' ? 35 : 10) * this.heatMult(u));
@@ -1121,7 +1126,7 @@ export class World {
     }
     for (const b of s.buildings) if (b.owner === fid && b.id !== f.hq) { b.owner = null; b.racket = null; b.manager = null; }
     for (const v of s.vehicles) if (v.fam === fid && !v.seats.length) v.fam = '';
-    this.news(`${f.name.toUpperCase()} FINISHED${by && s.families[by] ? ' — ' + s.families[by].short.toUpperCase() + 'S RULE THE BLOCK' : ''}`, true);
+    this.news(`${f.name.toUpperCase()} FINISHED${by && s.families[by] ? ' — ' + s.families[by].short.toUpperCase() + 'S RULE THE BLOCK' : ''}`, true, undefined, 'finished:' + fid);
     if (f.human && s.mode === 'campaign') this.lose(`The ${by && s.families[by] ? s.families[by].name : 'rivals'} took your headquarters. The family is scattered to the wind.`);
   }
 
@@ -1511,7 +1516,7 @@ export class World {
     }
     const fam = s.families[t.fam];
     if (t.cop) return;
-    if (t.boss && t.tag) this.news(`${t.name.toUpperCase()} FOUND DEAD ON ${this.nearestStreet(t).toUpperCase()}`, true);
+    if (t.boss && t.tag) this.news(`${t.name.toUpperCase()} FOUND DEAD ON ${this.nearestStreet(t).toUpperCase()}`, true, undefined, 'kill:' + t.tag);
     else if (fam?.human) {
       this.news(`${t.name} of the ${fam.short} crew killed in a shootout on ${this.nearestStreet(t)}`, true, t.fam);
       this.toast(t.fam, `${t.name} is dead.`, t, true);

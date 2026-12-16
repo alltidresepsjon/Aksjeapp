@@ -613,3 +613,8 @@ button, [data-a], [data-card], [data-tab] { touch-action: manipulation; -webkit-
 }
 /* on narrow phones the paused panel and the uncle's bubble share the same spot; the panel wins */
 @media (max-width: 760px) { .ui2.is-paused #adv-bubble.show { display: none; } }
+
+/* the paper on the night the chapter ended */
+.screen .headline { margin: 8px auto 4px; max-width: 520px; padding: 8px 12px; background: rgba(239,230,208,.94); color: var(--paperInk, #2a241b); border-radius: 6px; text-align: center; font-family: 'Old Standard TT', serif; }
+.screen .headline b { display: block; font-size: 18px; letter-spacing: .5px; line-height: 1.2; margin: 3px 0; }
+.screen .headline small { display: block; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; opacity: .75; }

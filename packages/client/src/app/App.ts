@@ -399,6 +399,7 @@ export class App {
     this.show(`<div class="box">
       <h1>${last ? 'Debt Paid' : 'Chapter Complete'}</h1>
       <div class="sub">Chapter ${c.num}: ${esc(c.title)}</div>
+      ${rep.headlines?.length ? `<div class="headline"><small>The Halloran Herald · next morning</small>${rep.headlines.map((h) => `<b>${esc(h)}</b>`).join('')}${rep.skipped?.length ? `<small>${rep.skipped.map(esc).join(' · ')}</small>` : ''}</div>` : ''}
       <div class="story">${esc(OUTRO[c.id] ?? rep.text)}</div>
       <ul><li>Cash: ${money(rep.money)} (${rep.earned >= 0 ? '+' : ''}${money(rep.earned)} during the chapter, ${money(rep.reward)} from friends of the family${rep.repaid ? `, ${money(rep.repaid)} of it paid back to Uncle Tommaso` : ''})</li>
         <li>${rep.businesses} propert${rep.businesses === 1 ? 'y' : 'ies'} · ${money(rep.perDay)} gross · ${money(rep.wages ?? 0)} wages · <b>${money(rep.net ?? rep.perDay)} net a day</b> <small class="mute">(estimated)</small></li>

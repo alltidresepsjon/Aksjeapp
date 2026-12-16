@@ -2,7 +2,7 @@
 
 import { BTYPES } from '../data/buildings';
 import { VEHICLES } from '../data/vehicles';
-import type { GameEvent, Objective } from '../types';
+import type { GameEvent, Objective, ScriptAction } from '../types';
 import { soldierInit } from './units';
 import type { World } from './world';
 
@@ -89,27 +89,42 @@ export function checkObjectives(w: World) {
   if (s.mode === 'turf') { checkTurf(w); return; }
   const fam = s.families[PLAYER];
   if (!fam) return;
-  for (const o of s.objectives) {
-    if (o.done || o.failed) continue;
-    if (o.after && !s.objectives.find((x) => x.id === o.after)?.done) continue;
-    if (evaluate(w, o)) {
-      o.done = true;
-      w.toast(PLAYER, `Objective complete: ${o.text}`);
-      s.flags['obj:' + o.id] = 1;
-    } else if (o.failed) {
-      if (!o.optional && (d0(o) === 'kidnap' || d0(o) === 'interrogate')) { w.lose('He is dead, and dead men do not talk. Keep him alive next time: weaken him, then grab him (and tell the driver to hold fire).'); return; }
-      if (!o.optional) { w.lose(`You failed: ${o.text.toLowerCase()}. Without it the family's name means nothing on these streets.`); return; }
+  // every goal that is open now, with the "after" rules as they stand, until nothing more changes: a goal that unlocks
+  // another in the same moment (take the hall, then its safe) is seen in the same pass
+  const fresh: Objective[] = [];
+  let failed: Objective | null = null;
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const o of s.objectives) {
+      if (o.done || o.failed) continue;
+      if (o.after && !s.objectives.find((x) => x.id === o.after)?.done) continue;
+      if (evaluate(w, o)) {
+        o.done = true;
+        w.toast(PLAYER, `Objective complete: ${o.text}`);
+        s.flags['obj:' + o.id] = 1;
+        fresh.push(o);
+        changed = true;
+      } else if (o.failed && !o.optional && !failed) failed = o;
     }
   }
-  const required = s.objectives.filter((o) => !o.optional);
-  if (required.length && required.every((o) => o.done)) { w.win(PLAYER, 'All objectives complete.'); return; }
+  // a loss in the same pass comes before any win
+  if (failed) {
+    if (d0(failed) === 'kidnap' || d0(failed) === 'interrogate') w.lose('He is dead, and dead men do not talk. Keep him alive next time: weaken him, then grab him (and tell the driver to hold fire).');
+    else w.lose(`You failed: ${failed.text.toLowerCase()}. Without it the family's name means nothing on these streets.`);
+    return;
+  }
   // out of people and money
   const crew = s.units.filter((u) => u.fam === PLAYER && !u.cop);
   const active = crew.filter((u) => w.active(u));
   if (!active.length) {
     const bailable = crew.some((u) => u.loc === 'jail' && u.bail <= fam.money);
-    if (!bailable && fam.money < 100) w.lose('No crew, no cash, no friends. The Corrado name fades into the city\'s long memory.');
+    if (!bailable && fam.money < 100) { w.lose('No crew, no cash, no friends. The Corrado name fades into the city\'s long memory.'); return; }
   }
+  const required = s.objectives.filter((o) => !o.optional);
+  const won = required.length > 0 && required.every((o) => o.done);
+  // the goals just reached set off their own script reactions now, before the chapter can end, each exactly once
+  if (fresh.length) runScript(w, { only: new Set(fresh.map((o) => o.id)), ending: won });
+  if (won) w.win(PLAYER, 'All objectives complete.');
 }
 
 function checkTurf(w: World) {
@@ -128,49 +143,67 @@ function checkTurf(w: World) {
   }
 }
 
-export function runScript(w: World) {
+/**
+ * Fires the chapter's due script triggers: timed ones when their hour comes, goal ones when their goal is done.
+ * `only`: just the triggers of these goals. `ending`: the goal has just ended the chapter, so the news is printed and
+ * kept for the report, and a reaction that would put new people on the street is called off (and recorded as such).
+ */
+export function runScript(w: World, opt: { only?: Set<string>; ending?: boolean } = {}) {
   const s = w.s;
   for (const t of s.script) {
     if (t.fired) continue;
     let go = false;
-    if (t.at && reached(w, t.at.day, t.at.hour)) go = true;
-    if (t.on && s.flags['obj:' + t.on]) go = true;
+    if (opt.only) go = !!t.on && opt.only.has(t.on);
+    else {
+      if (t.at && reached(w, t.at.day, t.at.hour)) go = true;
+      if (t.on && s.flags['obj:' + t.on]) go = true;
+    }
     if (!go) continue;
     t.fired = true;
-    for (const a of t.do) {
-      if (a.k === 'news') w.news(a.text, !!a.big);
-      else if (a.k === 'toast') w.toast(PLAYER, a.text, undefined, true);
-      else if (a.k === 'flag') s.flags[a.name] = 1;
-      else if (a.k === 'wave') {
-        const fam = s.families[a.fam];
-        if (!fam || fam.eliminated || fam.dormant) continue;
-        // in the city a family with an open headquarters sends its men from there; others come in from the edge of the open streets
-        const home = s.camp ? w.hqOf(a.fam) : null;
-        const at = home ? w.pf.nearestWalkable(home.door) : w.edgePoint(a.edge);
-        const units = [];
-        const n = Math.max(1, a.n + (w.difficulty === 'easy' ? -1 : w.difficulty === 'hard' ? 1 : 0));
-        for (let i = 0; i < n; i++) {
-          const u = w.addUnit(soldierInit(w.rng, a.fam, fam.statLo, fam.statHi, a.weapon), w.jitter(at, 1));
-          u.behavior = { k: 'raid', tag: a.tag };
-          u.stance = 'aggressive';
-          u.retreat = false;
-          units.push(u);
-        }
-        if (a.car) {
-          let left = units.slice();
-          while (left.length) {
-            const v = w.addVehicle(a.fam, 'sedan', w.pf.nearestWalkable(w.jitter(at, 1)));
-            const group = left.slice(0, VEHICLES.sedan.seats);
-            left = left.slice(VEHICLES.sedan.seats);
-            for (const u of group) w.board(u, v);
-            const tgt = w.byTag(a.tag)[0];
-            if (tgt) v.path = w.pf.findRoad(v, tgt.door);
-            s.flags['autoexit:' + v.id] = 1;
-          }
-        }
-        const tgt = w.byTag(a.tag)[0];
-        if (tgt) w.ev({ k: 'toast', text: `${fam.short} gunmen spotted heading for ${tgt.name}!`, fam: PLAYER, x: at.x, y: at.y, urgent: true } as GameEvent);
+    for (const a of t.do) fire(w, a, !!opt.ending);
+  }
+}
+
+function fire(w: World, a: ScriptAction, ending: boolean) {
+  const s = w.s;
+  const c = s.camp;
+  if (a.k === 'news') {
+    w.news(a.text, !!a.big, undefined, a.topic);
+    if (ending && c) (c.endNews ??= []).push(a.text);
+  } else if (a.k === 'toast') w.toast(PLAYER, a.text, undefined, true);
+  else if (a.k === 'flag') s.flags[a.name] = 1;
+  else if (a.k === 'wave') {
+    const fam = s.families[a.fam];
+    if (!fam || fam.eliminated || fam.dormant) return;
+    const tgt = w.byTag(a.tag)[0];
+    if (ending) {
+      // the chapter is over: nobody new comes onto a stopped map. The papers still say what was coming.
+      if (c) (c.endSkipped ??= []).push(`${fam.short} gunmen sent after ${tgt ? tgt.name : 'you'} never arrived`);
+      return;
+    }
+    // in the city a family with an open headquarters sends its men from there; others come in from the edge of the open streets
+    const home = s.camp ? w.hqOf(a.fam) : null;
+    const at = home ? w.pf.nearestWalkable(home.door) : w.edgePoint(a.edge);
+    const units = [];
+    const n = Math.max(1, a.n + (w.difficulty === 'easy' ? -1 : w.difficulty === 'hard' ? 1 : 0));
+    for (let i = 0; i < n; i++) {
+      const u = w.addUnit(soldierInit(w.rng, a.fam, fam.statLo, fam.statHi, a.weapon), w.jitter(at, 1));
+      u.behavior = { k: 'raid', tag: a.tag };
+      u.stance = 'aggressive';
+      u.retreat = false;
+      units.push(u);
+    }
+    if (a.car) {
+      let left = units.slice();
+      while (left.length) {
+        const v = w.addVehicle(a.fam, 'sedan', w.pf.nearestWalkable(w.jitter(at, 1)));
+        const group = left.slice(0, VEHICLES.sedan.seats);
+        left = left.slice(VEHICLES.sedan.seats);
+        for (const u of group) w.board(u, v);
+        if (tgt) v.path = w.pf.findRoad(v, tgt.door);
+        s.flags['autoexit:' + v.id] = 1;
       }
     }
+    if (tgt) w.ev({ k: 'toast', text: `${fam.short} gunmen spotted heading for ${tgt.name}!`, fam: PLAYER, x: at.x, y: at.y, urgent: true } as GameEvent);
   }
 }

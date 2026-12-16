@@ -102,6 +102,8 @@ function cityDef(def: ChapterDef, d: ObjDef, sched: (day: number, hour: number) 
   return out;
 }
 function cityAction(def: ChapterDef, a: ScriptAction): ScriptAction {
+  // a story about a building (a robbed vault) is about that building in the city too
+  if (a.k === 'news' && a.topic?.startsWith('rob:')) return { ...a, topic: 'rob:' + cityTag(def.id, a.topic.slice(4)) };
   return 'tag' in a && a.tag ? { ...a, tag: cityTag(def.id, a.tag) } : a;
 }
 
@@ -161,6 +163,7 @@ export function activateChapter(w: World): ChapterDef {
     ...(t.at ? { at: sched(t.at.day, t.at.hour) } : {}), ...(t.on ? { on: id(t.on) } : {}), do: t.do.map((a) => cityAction(def, a)), fired: false,
   }));
   c.base = snapshot(w);
+  c.endNews = []; c.endSkipped = [];
   s.flags.startMoney = c.base.money;
   c.phase = 'mission';
   return def;
@@ -233,7 +236,9 @@ export function settleChapter(w: World): CityReport {
   const report: CityReport = {
     chapter: def.id, won: true, text: s.result?.text ?? '', earned: Math.round(before - base.money), reward: def.reward, repaid,
     dead: [], levelUps: [], xp: [], hired: [], money: 0, businesses: 0, perDay: 0, crew: 0, cars: 0, day: s.day, hour: s.hour,
+    headlines: [...(c.endNews ?? [])], skipped: [...(c.endSkipped ?? [])],
   };
+  c.endNews = []; c.endSkipped = [];
   for (const u of s.units) {
     if (u.fam !== PLAYER || u.cop) continue;
     if (u.loc === 'dead') {
