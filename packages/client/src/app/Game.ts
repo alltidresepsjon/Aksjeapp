@@ -11,7 +11,7 @@ import { store } from '../ui/storage';
 import { ask } from '../ui/dialog';
 import { Application, Graphics, Sprite, Texture } from 'pixi.js';
 import {
-  BTYPES, DISTRICTS, OFFICIALS, buildingPerDay, dailyBooks, PERIOD, RACKETS, SPEC_INFO, repLevel, VEHICLES, VEHICLE_LIST, WEAPONS, WEAPON_LIST, isNight, isOpen, nightFactor,
+  BTYPES, BUYERS, CHAPTERS, CONTRACT_CRATES, DISTRICTS, OFFICIALS, ROSIE_ON_SLIPS, WITNESSES, buildingPerDay, dailyBooks, PERIOD, RACKETS, SPEC_INFO, repLevel, VEHICLES, VEHICLE_LIST, WEAPONS, WEAPON_LIST, isNight, isOpen, nightFactor,
   type Act, type Building, type Command, type GameEvent, type Objective, type Racket, type Stance, type StatKey, type Unit, type Vehicle, type ViewState, type WeaponId,
 } from '@bg/shared';
 import { WorldRenderer, type Hit } from '../render/WorldRenderer';
@@ -70,6 +70,9 @@ export class Game {
   /** The overview over the map: which tab, or none. */
   private ov: '' | 'crew' | 'biz' | 'paper' | 'goals' = '';
   private ovPaused = false;
+  /** The order slips (chapter 3) or the receipt (chapter 4) are open over the map. */
+  private dealOpen = false;
+  private mickConfirm = false;
   private bizFilter = 'mine';
   private goalsOpen = true;
   /** While a lesson runs the panel shows one goal; a tap on the heading shows them all. */
@@ -718,7 +721,7 @@ export class Game {
       const t = e.target as HTMLElement;
       if (t.closest('[data-g="fold"]')) {
         // during a lesson: first tap shows every goal, the next folds back to one
-        if (this.lessonOn() && this.goalsOpen) this.goalsAll = !this.goalsAll; else this.goalsOpen = !this.goalsOpen;
+        if (this.oneGoal() && this.goalsOpen) this.goalsAll = !this.goalsAll; else this.goalsOpen = !this.goalsOpen;
         this.refresh(); return;
       }
       const id = t.closest<HTMLElement>('[data-goal]')?.dataset.goal;
@@ -782,6 +785,12 @@ export class Game {
       case 'bizf': this.bizFilter = t.dataset.v!; break;
       case 'findb': { const b = v.buildings[id]; this.closeOverlay(); if (b) { this.renderer.centerOnTile(b.door.x, b.door.y); this.selBuilding = id; this.cardMore = false; } break; }
       case 'findgoal': this.closeOverlay(); this.findGoal(t.dataset.v!); break;
+      case 'deal': this.closeOverlay(); this.openDeal(); return;
+      case 'dealBuyer': this.cmd({ c: 'deal', customer: t.dataset.v as 'dock' | 'heron' }); return;
+      case 'dealBar': this.cmd({ c: 'deal', pickup: id }); return;
+      case 'mickGo': this.mickConfirm = true; break;
+      case 'mickNo': this.mickConfirm = false; break;
+      case 'mickYes': this.mickConfirm = false; if (!this.cmd({ c: 'letMickGo' })) this.closeOverlay(); return;
       case 'act': this.cmd({ c: 'act', units, b: this.selBuilding, act: t.dataset.v as Act, arg: t.dataset.arg }); if (units.length && t.dataset.v !== 'arm') { this.selBuilding = -1; break; } return;
       case 'manager': this.cmd({ c: 'manager', b: this.selBuilding, idx: id }); return;
       case 'fireManager': this.cmd({ c: 'fireManager', b: this.selBuilding }); return;
@@ -821,6 +830,7 @@ export class Game {
     o.innerHTML = '';
     o.className = '';
     this.ov = '';
+    this.dealOpen = false; this.mickConfirm = false;
     this.bigMap?.destroy(); this.bigMap = null;
     if (this.ovPaused && this.sess.paused && !this.rotPaused) this.sess.togglePause();
     this.ovPaused = false;
@@ -879,6 +889,7 @@ export class Game {
     this.tutorial(v);
     this.card(v);
     if (this.ov) this.overview(v);
+    if (this.dealOpen) this.dealPanel(v);
     const r = this.root;
     r.classList.toggle('mm-folded', !this.mmOpen);
     // the portrait strip fills the room between the minimap and the actions; panels sit above the bottom row
@@ -951,6 +962,8 @@ export class Game {
   }
 
   // ---------- goals: the panel at the top left, and finding a goal on the map ----------
+  /** One goal on the map at a time: during a lesson, and in a campaign started under the newer rules. */
+  private oneGoal(): boolean { return this.lessonOn() || (this.sess.view().camp?.rules ?? 1) >= 2; }
   private goalState(o: Objective, v: ViewState) {
     const locked = !!o.after && !v.objectives.find((x) => x.id === o.after)?.done;
     return { locked, active: !o.done && !o.failed && !locked };
@@ -966,7 +979,7 @@ export class Game {
     const main = obs.filter((o) => !o.optional);
     const done = main.filter((o) => o.done).length;
     const active = obs.filter((o) => this.goalState(o, v).active);
-    const compact = this.lessonOn() && !this.goalsAll;
+    const compact = this.oneGoal() && !this.goalsAll;
     const show = compact ? [...active.filter((o) => !o.optional), ...active.filter((o) => o.optional)].slice(0, 1) : active.slice(0, 3);
     const more = compact && active.length > 1 ? `<span class="g-more">+${active.length - 1}</span>` : '';
     const head = `<button class="g-head" data-g="fold"><b>${esc(this.opts.title.replace(/^Chapter (\d+):/, 'Ch. $1 ·'))}</b><span class="g-count">${done}/${main.length}</span>${more}<span class="g-fold">${this.goalsOpen && !compact ? '▴' : '▾'}</span></button>`;
@@ -999,6 +1012,8 @@ export class Game {
         return at(free[0]);
       }
       case 'racket': return at(v.buildings.find((b) => b.owner === P && BTYPES[b.type].front && !b.racket) ?? v.buildings.find((b) => b.owner === P && b.racket === d.kind));
+      case 'bar': return at(v.buildings.find((b) => b.owner === P && b.racket === 'speakeasy') ?? v.buildings.find((b) => b.owner === P && BTYPES[b.type].front && !b.racket));
+      case 'contract': case 'service': { const d = v.camp?.deal; return at((d?.pickup !== undefined ? v.buildings[d.pickup] : undefined) ?? v.buildings.find((b) => b.owner === P && b.racket === 'speakeasy')); }
       case 'deliver': return at(v.buildings.find((b) => b.owner === P && b.racket === 'speakeasy') ?? v.buildings.find((b) => b.owner === P && b.racket === 'still'));
       case 'rob': return at(v.buildings.find((b) => b.type === 'bank' && !this.isLocked(b)));
       case 'car': {
@@ -1014,6 +1029,7 @@ export class Game {
     const v = this.sess.view();
     const o = v.objectives.find((x) => x.id === id);
     if (!o) return;
+    if (this.dealGoal(o, v)) { this.openDeal(); return; }
     const t = this.goalTarget(o, v);
     if (!t) { this.toast('Nobody knows where that is yet. Look around, or ask around in the Herald.'); return; }
     this.renderer.centerOnTile(t.x, t.y);
@@ -1318,6 +1334,79 @@ export class Game {
     return `<div class="paper"><div class="mast"><h2>The Halloran Herald</h2><small>Port Halloran · Day ${v.day} · Two cents</small></div>${nav}${body}</div>`;
   }
 
+  // ---------- one decision from Canal Docks to Larkin Avenue (campaign rules 2) ----------
+  private chapterId(v: ViewState): string { return v.camp?.phase === 'mission' ? CHAPTERS[v.camp.chapter]?.id ?? '' : ''; }
+  /** Goals that are worked from the order panel rather than found on the map. */
+  private dealGoal(o: Objective, v: ViewState): boolean {
+    const d = v.camp?.deal;
+    if (!d || (v.camp?.rules ?? 1) < 2) return false;
+    if (o.def.k === 'order' || o.def.k === 'mick') return true;
+    // a contract whose bar was lost: pick another one
+    return o.def.k === 'contract' && (d.pickup === undefined || !this.barOk(v, d.pickup));
+  }
+  private bars(v: ViewState): Building[] {
+    return v.buildings.filter((b) => b.owner === this.sess.fam && b.racket === 'speakeasy' && !!b.manager && !b.burned && b.shut <= 0 && !this.isLocked(b));
+  }
+  private barOk(v: ViewState, id: number): boolean { return this.bars(v).some((b) => b.id === id); }
+  private witnessHere(b: Building, v: ViewState): boolean {
+    const d = v.camp?.deal;
+    return !!d && this.chapterId(v) === 'c4' && !d.mick && WITNESSES.some((x) => x.tag === b.tag);
+  }
+  private openDeal() {
+    this.ov = '';
+    this.dealOpen = true; this.mickConfirm = false;
+    this.openOverlay('<div class="modal deal"></div>');
+    this.dealPanel(this.sess.view());
+  }
+  private dealPanel(v: ViewState) {
+    const box = $('#overlay .deal', this.root);
+    if (!box) return;
+    const d = v.camp?.deal;
+    const ch = this.chapterId(v);
+    const close = '<div class="row-btns"><button class="btn" data-a="close">Back to the city</button></div>';
+    if (!d || (ch !== 'c3' && ch !== 'c4')) { setHtml(box, `<p class="mute">Nothing on the counter now.</p>${close}`); return; }
+    if (ch === 'c3') {
+      const bars = this.bars(v);
+      const pick = d.pickup !== undefined ? v.buildings[d.pickup] : undefined;
+      const slip = (k: 'dock' | 'heron') => {
+        const on = d.customer === k;
+        const off = d.locked && !on;
+        return `<div class="slip ${on ? 'on' : ''}"><p class="slip-txt">${esc(BUYERS[k].slip)}</p><button class="btn ${on ? 'gold' : ''}" data-a="dealBuyer" data-v="${k}" ${off ? 'disabled' : ''}>${on ? '✓ ' : ''}${esc(BUYERS[k].name)}<small>${esc(BUYERS[k].offer)}</small></button></div>`;
+      };
+      const barBtns = bars.length
+        ? bars.map((b) => `<button class="btn ${pick?.id === b.id ? 'gold' : ''}" data-a="dealBar" data-id="${b.id}">${pick?.id === b.id ? '✓ ' : ''}${esc(b.name)}<small>${esc(b.district !== undefined ? DISTRICTS[b.district]?.name ?? '' : '')}</small></button>`).join('')
+        : '<p class="mute">You have no working speakeasy. Open one in a shop you own and give it a manager.</p>';
+      const left = CONTRACT_CRATES - Math.min(d.credited, CONTRACT_CRATES);
+      let what = '';
+      if (d.receipt) what = `<p class="ok">Delivered. ${esc(BUYERS[d.receipt.customer].name)} has the crates and you have the receipt.</p>`;
+      else if (d.customer && pick) what = `<p class="ok">The first ${CONTRACT_CRATES} crates unloaded at <b>${esc(pick.name)}</b> go to the ${esc(BUYERS[d.customer].name)} (${left} to go). The rest go into the bar's stock.${d.locked ? '' : ' You can change your mind until the first crate is in.'}</p>`;
+      else if (d.customer) what = '<p class="mute">Now choose the bar they collect from.</p>';
+      else what = '<p class="mute">Choose one. Until you do, crates go into stock as usual.</p>';
+      box.classList.toggle('picked', !!d.customer);
+      setHtml(box, `<h2>Two slips on the counter</h2>
+        <div class="slips">${slip('dock')}${slip('heron')}</div>
+        <p class="rosie">Rosie: “${esc(ROSIE_ON_SLIPS)}”</p>
+        ${d.customer && !d.receipt ? `<h4>Collected from</h4><div class="bar-pick">${barBtns}</div>` : ''}
+        ${what}${close}`);
+      return;
+    }
+    // chapter 4: the receipt and Mick
+    const n = Math.min(2, d.sources.length);
+    const rows = WITNESSES.map((wt) => {
+      const b = v.buildings.find((x) => x.tag === wt.tag);
+      const got = d.sources.includes(wt.id);
+      return `<div class="mis ${got ? 'done' : 'cur'}"><p class="goal">${got ? '✓' : '▸'} ${esc(wt.who[0].toUpperCase() + wt.who.slice(1))}${b ? ` <span class="mute">· ${esc(b.name)}</span>` : ''}</p>${!got && b ? `<button class="mini" data-a="findb" data-id="${b.id}">Find ◎</button>` : ''}</div>`;
+    }).join('');
+    const dock = d.sources.includes('dock') ? '<div class="mis done"><p class="goal">✓ The Dock Club doorman</p></div>' : '';
+    let tail = '';
+    if (d.mick === 'left') tail = '<p class="ok">Mick has left town.</p>';
+    else if (d.mick === 'killed' || v.units.every((u) => u.tag !== 'mick' || u.loc === 'dead')) tail = '<p class="mute">Mick is dead. There is nothing left to decide.</p>';
+    else if (this.mickConfirm) tail = `<div class="mis cur"><h4>Let Mick leave town?</h4><p>He takes the night train and never comes back. No blood, no reward for his head: the Doyles will call it a betrayal and come for you all the same. Orchard Street opens.</p><div class="row-btns"><button class="btn gold" data-a="mickYes">Let him go</button><button class="btn" data-a="mickNo">Not yet</button></div></div>`;
+    else if (n >= 2) tail = '<div class="row-btns"><button class="btn gold" data-a="mickGo">Let Mick leave town…</button></div>';
+    else tail = `<p class="mute">With two witnesses you can let Mick go instead of killing him. Send someone inside and choose “Ask about the receipt”.</p>`;
+    setHtml(box, `<h2>Sal's receipt · witnesses ${n}/2</h2>${dock}${rows}${tail}${close}`);
+  }
+
   private goalsPane(v: ViewState): string {
     let html = `<h3 class="ctitle">${esc(this.opts.title)}</h3><p class="mute">${esc(this.opts.subtitle)}</p>`;
     if (v.mode === 'turf') {
@@ -1332,7 +1421,7 @@ export class Game {
     html += v.objectives.map((o) => {
       const { locked, active } = this.goalState(o, v);
       const txt = this.opts.names ? this.opts.names(o.text) : o.text;
-      return `<div class="mis ${o.done ? 'done' : ''} ${o.failed ? 'failed' : ''} ${active ? 'cur' : ''}"><p class="goal">${o.done ? '✓' : o.failed ? '✕' : locked ? '…' : '▸'} ${esc(locked ? 'Not yet' : txt)}${o.progress && active ? ` <span class="prog">${esc(o.progress)}</span>` : ''}</p>${o.optional ? '<small>Optional</small>' : ''}${active ? ` <button class="mini" data-a="findgoal" data-v="${esc(o.id)}">Find ◎</button>` : ''}</div>`;
+      return `<div class="mis ${o.done ? 'done' : ''} ${o.failed ? 'failed' : ''} ${active ? 'cur' : ''}"><p class="goal">${o.done ? '✓' : o.failed ? '✕' : locked ? '…' : '▸'} ${esc(locked ? 'Not yet' : txt)}${o.progress && active ? ` <span class="prog">${esc(o.progress)}</span>` : ''}</p>${o.optional ? '<small>Optional</small>' : ''}${active ? (this.dealGoal(o, v) ? ` <button class="mini gold" data-a="deal">${o.def.k === 'mick' ? 'The receipt' : 'Order slips'}</button>` : ` <button class="mini" data-a="findgoal" data-v="${esc(o.id)}">Find ◎</button>`) : ''}</div>`;
     }).join('');
     if (this.opts.tip) html += `<p class="hint">💡 ${esc(this.opts.tip)}</p>`;
     const adv = this.opts.city?.advance?.() ?? 0;
@@ -1421,6 +1510,7 @@ export class Game {
       if (def.business && !own && !b.burned && b.type !== 'hq' && !b.owner) acts.push(`<button class="btn gold" data-a="act" data-v="extort" ${disabled(open)} title="Quiet. Faster with Charm. Shops are open 8:00–20:00.">Extort${n}<small>${open ? 'quiet · by day' : 'closed now'}</small></button>`);
       if (def.business && !own && !b.burned) acts.push(`<button class="btn red" data-a="act" data-v="takeover" title="Loud. Faster with Muscle. Clear out any defenders first.">Muscle in${n}<small>loud · any time</small></button>`);
       if (!b.owner && def.price) acts.push(`<button class="btn" data-a="act" data-v="buy" ${disabled(open && fam.money >= b.price)} title="No heat. Better name in town, a little every day. +25% income. The owner stays loyal: rivals take it slower.">${b.burned ? 'Rebuild' : 'Buy'} ~${money(b.price * (b.burned ? 1.2 : 1) * (fam.payroll.hall > 0 ? 0.7 : 1))}<small>${open ? 'no heat · +rep · +25% $' : 'offices closed'}</small></button>`);
+      if (this.witnessHere(b, v)) acts.unshift(`<button class="btn gold" data-a="act" data-v="ask" title="Ask what they saw the night the receipt was written">Ask about the receipt${n}</button>`);
       if (b.type === 'church') acts.push(`<button class="btn gold" data-a="act" data-v="donate" title="Improves your standing with ordinary people">Donate $250</button>`);
       if (b.type === 'precinct' || b.type === 'cityhall' || b.type === 'courthouse') {
         const o = OFFICIALS[b.type];

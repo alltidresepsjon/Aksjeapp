@@ -3,10 +3,11 @@
 //
 //   npm run autoplay                 all difficulties, all chapters
 //   npm run autoplay -- normal c3    one difficulty, start at a chapter (earlier chapters are played first)
+//   npm run autoplay -- --city --rules 1   the original chapter 3/4 goals (default: rules 2)
 //   npm run autoplay -- --tries 3    attempts per chapter before giving up (default 2)
 
 import {
-  BTYPES, CHAPTERS, DIFFICULTY, VEHICLES, buildChapterWorld, newCity, activateChapter, settleChapter, toSafehouse, toBriefing, citySave, loadCity, finishChapter, newCampaign, hireFromAd, isOpen,
+  BTYPES, CHAPTERS, DIFFICULTY, VEHICLES, buildChapterWorld, newCity, activateChapter, settleChapter, toSafehouse, toBriefing, citySave, loadCity, finishChapter, newCampaign, hireFromAd, isOpen, workingBars, deal as dealOf,
   type Building, type CampaignSave, type ChapterDef, type Command, type Difficulty, type Unit, type World,
 } from '../packages/shared/src/index';
 
@@ -15,6 +16,7 @@ const args = process.argv.slice(2);
 const TRACE = args.includes('--trace');
 const TRACE_FINE = args.includes('--fine');
 const VERBOSE = args.includes('-v');
+const RULES = args.includes('--rules') ? +args[args.indexOf('--rules') + 1] : 2;
 const MAX_DAYS = +(process.env.MAX_DAYS ?? 12);
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -141,7 +143,24 @@ class Bot {
         }
         case 'kidnap': this.kidnap(d.tag, free(), busy); break;
         case 'racket': this.racket(d.kind); break;
-        case 'deliver': break;
+        case 'deliver': case 'contract': case 'service': break; // the truck keeps crates flowing (deliver())
+        case 'bar': this.racket('speakeasy'); break;
+        case 'order': {
+          const bar = workingBars(w)[0];
+          if (!bar) { this.racket('speakeasy'); break; }
+          const d = dealOf(w);
+          if (!d?.customer || d.pickup === undefined || !workingBars(w).some((b) => b.id === d.pickup)) this.cmd({ c: 'deal', customer: d?.customer ?? 'dock', pickup: bar.id });
+          break;
+        }
+        case 'mick': { // the bot takes the old road: find Mick and kill him
+          const t = s.units.find((u) => u.tag === 'mick' && u.loc !== 'dead');
+          if (!t) break;
+          const squad = free();
+          squad.forEach((u) => busy.add(u.id));
+          if (t.loc === 'inside') { const b = s.buildings[t.bld]; if (!this.ready(squad, b)) { squad.forEach((u) => busy.delete(u.id)); break; } this.assault(squad, b); }
+          else { this.cmd({ c: 'stance', units: squad.map((u) => u.id), stance: 'aggressive' }); for (const u of squad) this.give(u, 'atk' + t.id, { c: 'attack', units: [u.id], target: t.id }); }
+          break;
+        }
         case 'crack': this.crack(w.byTag(d.tag)[0], busy); break;
         case 'rob': this.rob(busy); break;
         default: break; // control, cash, car, free, interrogate: handled by the economy, hiring, jail and hostages
@@ -504,7 +523,7 @@ function runCampaign(diff: Difficulty, tries: number, seed0: number) {
 
 /** The whole campaign in one persistent city, the way a player plays it now: a lost chapter goes back to its checkpoint. */
 function runCity(diff: Difficulty, tries: number, seed0: number) {
-  let w: World = newCity(seed0, diff);
+  let w: World = newCity(seed0, diff, undefined, undefined, RULES);
   const log: Attempt[] = [];
   let done = 0;
   for (const def of CHAPTERS) {

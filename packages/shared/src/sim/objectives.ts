@@ -3,6 +3,7 @@
 import { BTYPES } from '../data/buildings';
 import { VEHICLES } from '../data/vehicles';
 import type { GameEvent, Objective, ScriptAction } from '../types';
+import { BUYERS, CONTRACT_CRATES, deal, pickupOk, serviceStatus, witnesses, workingBars } from './deal';
 import { soldierInit } from './units';
 import type { World } from './world';
 
@@ -77,6 +78,41 @@ function evaluate(w: World, o: Objective): boolean {
       return got >= d.n;
     }
     case 'car': return s.vehicles.some((v) => !v.dead && v.fam === PLAYER);
+    case 'bar': {
+      const bars = workingBars(w);
+      o.progress = bars.length ? '' : 'needs a manager';
+      return bars.length > 0;
+    }
+    case 'order': {
+      const dl = deal(w);
+      if (!dl) return false;
+      // one bar to choose from: it is chosen for the player
+      if (!pickupOk(w, dl.pickup)) { const bars = workingBars(w); if (bars.length === 1) dl.pickup = bars[0].id; }
+      const bar = dl.pickup !== undefined ? s.buildings[dl.pickup] : null;
+      o.progress = dl.customer ? `${BUYERS[dl.customer].name}${bar ? ` · ${bar.name}` : ' · choose the bar'}` : 'read the slips';
+      return !!dl.customer && (pickupOk(w, dl.pickup) || dl.credited >= CONTRACT_CRATES);
+    }
+    case 'contract': {
+      const dl = deal(w);
+      if (!dl) return false;
+      const bar = dl.pickup !== undefined ? s.buildings[dl.pickup] : null;
+      const lost = !pickupOk(w, dl.pickup) && dl.credited < d.n;
+      o.progress = `${Math.min(dl.credited, d.n)}/${d.n}${lost ? ' · choose a new bar' : bar ? ` · ${bar.name}` : ''}`;
+      return dl.credited >= d.n;
+    }
+    case 'service': {
+      const st = serviceStatus(w);
+      const dl = deal(w);
+      const best = Math.max(st.n, 0);
+      o.progress = `${Math.min(best, d.n)}/${d.n} · next sale ${String(st.next).padStart(2, '0')}:00`;
+      return (dl?.served ?? 0) >= d.n;
+    }
+    case 'mick': {
+      const dl = deal(w);
+      if (s.flags['killed:mick'] && dl && !dl.mick) dl.mick = 'killed';
+      o.progress = `witnesses ${witnesses(w)}/2`;
+      return !!s.flags['killed:mick'] || !!s.flags['left:mick'];
+    }
   }
   return false;
 }
@@ -152,6 +188,8 @@ export function runScript(w: World, opt: { only?: Set<string>; ending?: boolean 
   const s = w.s;
   for (const t of s.script) {
     if (t.fired) continue;
+    // one of two endings of the same goal: the other trigger stays unfired
+    if (t.if && !s.flags[t.if]) continue;
     let go = false;
     if (opt.only) go = !!t.on && opt.only.has(t.on);
     else {

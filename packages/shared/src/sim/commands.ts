@@ -1,4 +1,4 @@
-import type { Act, Difficulty, Racket, StatKey, Stance, VModel, WeaponId } from '../types';
+import type { Act, Buyer, Difficulty, Racket, StatKey, Stance, VModel, WeaponId } from '../types';
 
 /** Orders a player can send. In multiplayer these are the only thing clients send to the server. */
 export type Command =
@@ -37,6 +37,10 @@ export type Command =
   | { c: 'lawyer'; unit: number }
   /** Pay the street for news of a rival family. */
   | { c: 'rumor'; fam: string }
+  /** Chapter 3 (campaign rules 2): choose or change the buyer of the order and the bar they collect from. */
+  | { c: 'deal'; customer?: Buyer; pickup?: number }
+  /** Chapter 4 (campaign rules 2): with two witnesses, let Mick Doyle leave town. */
+  | { c: 'letMickGo' }
   /** Between chapters (the safehouse): change a gangster's gun, paid at the family's pawn contacts. */
   | { c: 'equip'; unit: number; weapon: WeaponId }
   /** Between chapters: how hard the city is from here on. */

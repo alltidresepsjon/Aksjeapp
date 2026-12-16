@@ -69,6 +69,8 @@ export interface ChapterDef {
   bribeMult: number;
   reward: number;
   news: string[];
+  /** Campaign rules 2 (new campaigns): what this chapter does differently. Old campaigns keep the fields above. */
+  v2?: Partial<Pick<ChapterDef, 'briefing' | 'tip' | 'objectives' | 'script'>>;
 }
 
 export const CORRADO = { id: 'P', name: 'Corrado Family', short: 'Corrado', color: '#3fbf8a', human: true };
@@ -179,6 +181,22 @@ export const CHAPTERS: ChapterDef[] = [
     ],
     slots: 5, startHour: 8, gift: ['truck'], minCash: 1500, bribeMult: 1, reward: 500,
     news: ['Mysterious kidnapping on Mercer St; Doyle Gang furious', 'Pier smugglers say business "never better"'],
+    v2: {
+      briefing: [
+        'Petey gave you a name before he passed out: Mick Doyle, Doyle\'s cousin and best gun. Mick has a dozen men behind him. You have a bakery.',
+        'War costs money, and in this city money is liquor. Run a speakeasy with a manager, and haul the crates to it by truck. The smugglers on Pier 9 sell after dark.',
+        'Two order slips are waiting on the bakery counter, both in your father\'s hand, both for the same four crates. One of them is a lie. Read them before the first crates go out.',
+      ],
+      tip: 'Hire a manager straight from the building menu. Bars sell from 20:00 to 03:00, at the full rate only while they have crates. The order slips are in the goal panel.',
+      objectives: [
+        { id: 'o2', text: 'Run a Speakeasy with a manager (one you already have counts)', short: 'Run a Speakeasy', def: { k: 'bar' } },
+        { id: 'o5', text: 'Read the order slips on the bakery counter: choose the buyer and the bar they collect from', short: 'Take the order', def: { k: 'order' }, after: 'o2' },
+        { id: 'o3', text: 'Unload 4 crates for the buyer at the pick-up bar', short: 'Crates for the buyer', def: { k: 'contract', n: 4 }, after: 'o5' },
+        { id: 'o6', text: 'Full service: one bar sells 4 hours in a row with crates in stock', short: 'Full service', def: { k: 'service', n: 4 }, after: 'o3' },
+        { id: 'o1', text: 'Optional: open a Distillery racket behind a front', short: 'Open a Distillery', def: { k: 'racket', kind: 'still', n: 1 }, optional: true },
+        { id: 'o4', text: 'Optional: build a war chest: have $2,500 more in the till than when the chapter began', short: 'War chest: +$2,500 cash', def: { k: 'cash', n: 2500 }, optional: true },
+      ],
+    },
   },
   {
     id: 'c4', num: 4, title: 'The Trigger Man', district: 'Larkin Avenue',
@@ -193,7 +211,7 @@ export const CHAPTERS: ChapterDef[] = [
       streetsH: ['Larkin Ave', 'Viola St', 'Crown St', 'Mercer St', 'Lower Larkin'],
       streetsV: ['Rye Ln', 'Opera Way', 'Mill St', 'Bell St', 'Glass St', 'Ferry Rd'],
       blocks: [
-        ['q:club@D#heron!The Blue Heron,-,diner@D#r1,-', 'q:-,tailor,-,barber@D#r2', 'q:casino#casino!Lucky Seven,-,-,grocer', 'q:hotel,-,laundry@D#r3,-', 'q:-,pawn,-,diner'],
+        ['q:club@D#heron!The Blue Heron,-,diner@D#r1,-', 'q:-,tailor,-,barber@D#r2', 'q:casino#casino!Lucky Seven,-,-,grocer', 'q:hotel#watch!Larkin Hotel,-,laundry@D#r3,-', 'q:-,pawn,-,diner'],
         ['q:-,grocer,-,laundry', 'park', 'f:precinct', 'q:barber,-,-,tailor@D#r4', 'q:garage@D,-,-,-'],
         ['q:hq@P#hq*3!Corrado House,-,garage#garage,-', 'q:diner,-,-,bakery', 'q:-,tailor,grocer,-', 'q:-,club,-,laundry', 'q:warehouse@D,-,-,grocer'],
       ],
@@ -213,6 +231,21 @@ export const CHAPTERS: ChapterDef[] = [
     ],
     slots: 5, startHour: 10, gift: ['sedan'], minCash: 1200, bribeMult: 1, reward: 600,
     news: ['Bathtub gin floods Canal Docks; Dry agents "baffled"', 'Witness names Mick Doyle in the Corrado killing', ],
+    v2: {
+      briefing: [
+        'Mick Doyle pulled the trigger. Everyone on Larkin Avenue knows it, and nobody will say it out loud.',
+        'He does his rounds by day with two bodyguards, from one Doyle shop to the next. At night he drinks at the Blue Heron and never sits with his back to the door.',
+        'Finish it with a hitman, a rifle or a drive-by. Or find two people who saw where Sal\'s receipt was really written: Ezio the barber on Mercer Street and the night porter at the Larkin Hotel. With two witnesses, Mick has nothing left in this town, and you can let him go.',
+      ],
+      objectives: [
+        { id: 'o1', text: 'Settle with Mick Doyle: kill him, or find two witnesses to the receipt and let him leave town', short: 'Settle with Mick', def: { k: 'mick' } },
+        { id: 'o2', text: 'Optional: take the Blue Heron', short: 'Take the Blue Heron', def: { k: 'capture', tag: 'heron' }, optional: true },
+      ],
+      script: [
+        { on: 'o1', if: 'killed:mick', do: [{ k: 'news', text: 'MICK DOYLE FOUND DEAD ON LARKIN AVE', big: true, topic: 'kill:mick' }, { k: 'wave', fam: 'D', n: 4, tag: 'hq', edge: 'N' }] },
+        { on: 'o1', if: 'left:mick', do: [{ k: 'news', text: 'MICK DOYLE LEAVES TOWN ON THE NIGHT TRAIN', big: true, topic: 'gone:mick' }, { k: 'wave', fam: 'D', n: 4, tag: 'hq', edge: 'N' }] },
+      ],
+    },
   },
   {
     id: 'c5', num: 5, title: 'Cut the Head Off', district: 'Orchard Street',

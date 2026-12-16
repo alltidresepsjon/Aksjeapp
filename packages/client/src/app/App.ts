@@ -245,7 +245,7 @@ export class App {
         const prev = this.readCity();
         if (prev?.s.camp && prev.s.camp.settled.length && !prev.s.camp.fame) { this.world = prev; this.recordFame(false); }
         store.removeItem(CHECKPOINT_KEY);
-        this.world = newCity(Date.now() % 1e9, d, first, fam);
+        this.world = newCity(Date.now() % 1e9, d, first, fam, devRules());
         this.saveCity();
         this.intro();
       }
@@ -400,9 +400,10 @@ export class App {
       <h1>${last ? 'Debt Paid' : 'Chapter Complete'}</h1>
       <div class="sub">Chapter ${c.num}: ${esc(c.title)}</div>
       ${rep.headlines?.length ? `<div class="headline"><small>The Halloran Herald · next morning</small>${rep.headlines.map((h) => `<b>${esc(h)}</b>`).join('')}${rep.skipped?.length ? `<small>${rep.skipped.map(esc).join(' · ')}</small>` : ''}</div>` : ''}
-      <div class="story">${esc(OUTRO[c.id] ?? rep.text)}</div>
+      <div class="story">${esc((c.id === 'c4' && camp.deal?.mick === 'left' ? OUTRO_LEFT : OUTRO[c.id]) ?? rep.text)}</div>
       <ul><li>Cash: ${money(rep.money)} (${rep.earned >= 0 ? '+' : ''}${money(rep.earned)} during the chapter, ${money(rep.reward)} from friends of the family${rep.repaid ? `, ${money(rep.repaid)} of it paid back to Uncle Tommaso` : ''})</li>
         <li>${rep.businesses} propert${rep.businesses === 1 ? 'y' : 'ies'} · ${money(rep.perDay)} gross · ${money(rep.wages ?? 0)} wages · <b>${money(rep.net ?? rep.perDay)} net a day</b> <small class="mute">(estimated)</small></li>
+        ${(rep.notes ?? []).map((n) => `<li class="gold">${esc(n)}</li>`).join('')}
         <li>${rep.crew} people · ${rep.cars} car${rep.cars === 1 ? '' : 's'}</li>
         ${rep.xp.map((x) => `<li>${esc(x.name)}: +${x.xp} XP${rep.levelUps.find((l) => l.name === x.name) ? ` — <b class="gold">level ${rep.levelUps.find((l) => l.name === x.name)!.level}!</b>` : ''}</li>`).join('')}
         ${rep.dead.length ? `<li class="hot">Buried: ${rep.dead.map(esc).join(', ')}</li>` : ''}
@@ -554,6 +555,8 @@ export class App {
   }
 }
 
+/** Chapter 4 when Mick was let go instead (campaign rules 2). */
+const OUTRO_LEFT = 'Mick Doyle left with one bag and no goodbyes. In the room he left behind: a crisp Kessler banknote, folded twice.';
 const OUTRO: Record<string, string> = {
   c1: 'By morning the Doyle men were limping back to Kettle Street. The shopkeepers on Foundry Street lit candles for Sal, and they paid his son.',
   c2: 'Petey Sullivan cried, then talked. The man who fired the shots that night was Mick Doyle.',
@@ -563,3 +566,9 @@ const OUTRO: Record<string, string> = {
   c6: 'Dot Okafor is free, Kessler\'s money sits in your cellar, and Kessler knows exactly who took it. He is coming.',
   c7: 'Victor Kessler\'s chair is empty and his books are yours. On Foundry Street the bakery lights come back on.',
 };
+
+/** Developer switch for comparing versions: ?rules=1 starts a new campaign with the original chapter 3 and 4 goals. */
+function devRules(): number {
+  const r = Number(new URLSearchParams(location.search).get('rules'));
+  return r === 1 ? 1 : 2;
+}

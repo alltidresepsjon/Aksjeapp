@@ -1,5 +1,6 @@
 // The authoritative game simulation. Runs in the browser for the campaign and on the server for Turf War.
 
+import { askWitness, canAsk, creditUnload, deal as dealOf, letMickGo, serviceHour, setDeal } from './deal';
 import {
   BUILDING_SIGHT, COP_SPEED, DT, HEAT_WANTED, HOUR, MAX_HEAT, NIGHT_SIGHT, SIGHT, WALK_SPEED,
   isNight, isOpen, PERIOD,
@@ -220,8 +221,11 @@ export class World {
     const def = CHAPTERS[c.chapter];
     if (!def || c.advanced.includes(def.id)) return 0;
     // broke, or short of the car the chapter's goals cannot be done without
-    const needCar = this.s.objectives.some((o) => !o.done && (o.def.k === 'car' || o.def.k === 'kidnap')) &&
-      !this.s.vehicles.some((v) => !v.dead && v.fam === 'P' && v.model !== 'truck');
+    const needCar = (this.s.objectives.some((o) => !o.done && (o.def.k === 'car' || o.def.k === 'kidnap')) &&
+      !this.s.vehicles.some((v) => !v.dead && v.fam === 'P' && v.model !== 'truck')) ||
+      // crates for an order need something to carry them in
+      (this.s.objectives.some((o) => !o.done && (o.def.k === 'contract' || o.def.k === 'deliver')) &&
+      !this.s.vehicles.some((v) => !v.dead && v.fam === 'P' && VEHICLES[v.model].cargo > 0));
     if (this.s.families.P.money >= (needCar ? VEHICLES.sedan.price : 250)) return 0;
     return Math.max(0, Math.min(def.reward, 600) - c.advance);
   }
@@ -428,17 +432,9 @@ export class World {
         const hours = b.type === 'hq' ? 24 : b.type === 'club' || b.type === 'casino' ? 24 : 12;
         inc += (def.income * (b.size === 6 ? 1.6 : 1)) / hours * mgr;
       }
-      const rh = h >= 20 || h < 4;
-      if (b.racket && b.shut <= 0 && rh && (b.manager || !fam.human)) {
-        const r = RACKETS[b.racket];
-        let mult = 1;
-        if (b.racket === 'speakeasy') {
-          if (h % 2 === 0) { if (b.stock > 0) b.stock--; else mult = 0.2; }
-          else if (b.stock <= 0) mult = 0.2;
-        }
-        if (b.racket === 'still' && (h === 21 || h === 0 || h === 3)) b.stock = Math.min(24, b.stock + 1);
-        inc += (r.income / 8) * mult * mgr;
-      }
+      const sale = this.racketHour(b, h, mgr, fam.human);
+      inc += sale.inc;
+      if (sale.full !== null && b.racket === 'speakeasy') serviceHour(this, b, Math.floor(this.absHour()), sale.full);
       if (b.how === 'buy') inc *= BOUGHT_INCOME; // paid-for shops: the owner keeps honest books and works for you
       if (inc > 0) { fam.money += inc; earned[fam.id] = (earned[fam.id] ?? 0) + inc; this.book(fam.id, 'income', inc, b.name); }
     }
@@ -457,6 +453,22 @@ export class World {
     this.boatHour(h);
   }
 
+  /**
+   * One hour of a racket's takings (the night hours 20:00–03:00). A speakeasy sells at the full rate while it has
+   * crates in stock; `full` says which rate applied, decided before the hour's crate is taken. null: no sale this hour.
+   */
+  racketHour(b: Building, h: number, mgr: number, human: boolean): { inc: number; full: boolean | null } {
+    const rh = h >= 20 || h < 4;
+    if (!b.racket || b.shut > 0 || !rh || (!b.manager && human)) return { inc: 0, full: null };
+    const r = RACKETS[b.racket];
+    let full = true;
+    if (b.racket === 'speakeasy') {
+      full = b.stock > 0;
+      if (h % 2 === 0 && b.stock > 0) b.stock--;
+    }
+    if (b.racket === 'still' && (h === 21 || h === 0 || h === 3)) b.stock = Math.min(24, b.stock + 1);
+    return { inc: (r.income / 8) * (full ? 1 : 0.2) * mgr, full };
+  }
   morning() {
     const s = this.s;
     for (const f of Object.values(s.families)) {
@@ -923,6 +935,7 @@ export class World {
         if (b.type !== 'precinct') return 'Go to the police precinct.';
         if (!this.s.units.some((x) => x.fam === u.fam && x.loc === 'jail')) return 'Nobody of ours is in jail.';
         return null;
+      case 'ask': return canAsk(this, b);
       case 'donate':
         if (b.type !== 'church') return 'Donations go to the church.';
         if ((this.s.flags['donated:' + u.fam] ?? -1) === this.s.day) return 'Father Brennan thanks you, but once a day is plenty.';
@@ -995,6 +1008,11 @@ export class World {
           this.news('Judge dismisses a stack of cases for "lack of evidence"', false, u.fam);
         }
         this.toast(u.fam, `Bribe paid ($${cost}). ${OFFICIALS[b.type as 'precinct'].effect}`, b.door);
+        u.order = { k: 'idle' };
+        return;
+      }
+      case 'ask': {
+        askWitness(this, u, b);
         u.order = { k: 'idle' };
         return;
       }
@@ -1139,6 +1157,14 @@ export class World {
     u.rosterId = '';
   }
 
+  /** Someone leaves the city for good (not a death: no body, no obituary, no flags). */
+  depart(u: Unit) {
+    if (u.loc === 'car') this.unboard(u);
+    for (const x of this.s.units) if (x.leader === u.id) x.leader = -1;
+    this.s.units = this.s.units.filter((x) => x !== u);
+    this.unitIdx.delete(u.id);
+  }
+
   release(u: Unit) {
     u.trial = null;
     const hq = this.hqOf(u.fam);
@@ -1267,8 +1293,11 @@ export class World {
     } else {
       if (b.owner !== v.fam || b.racket !== 'speakeasy') { if (!quiet) this.toast(v.fam, 'Crates go to one of your speakeasies.', b.door); return; }
       const n = v.cargo;
-      b.stock += n; v.cargo = 0; f.delivered += n;
-      if (n) this.toast(v.fam, `Delivered ${n} crates to ${b.name}.`, b.door);
+      if (!n) return; // an empty vehicle does nothing
+      // the buyer's crates come off first at the pick-up bar (campaign rules 2); only the rest goes into stock
+      const stock = creditUnload(this, v, b, n);
+      b.stock += stock; v.cargo = 0; f.delivered += n;
+      if (stock) this.toast(v.fam, `Delivered ${stock} crates to ${b.name}.`, b.door);
     }
   }
   wreck(v: Vehicle) {
@@ -1503,6 +1532,7 @@ export class World {
     }
     for (const x of s.units) if (x.leader === t.id) x.leader = -1;
     if (t.tag) s.flags['killed:' + t.tag] = 1;
+    { const d = dealOf(this); if (d && t.tag === 'mick' && !d.mick) d.mick = 'killed'; }
     if (by) {
       by.kills++;
       const lv = grantXp(by, t.boss ? 120 : t.cop ? 10 : 25);
@@ -1946,6 +1976,8 @@ export class World {
         this.toast(fam, `Word is the ${r.short}s have about ${men} men out. ${boss ? `${boss.name} is ${where}.` : ''} Their people show on your map for six hours.`, boss ? this.pos(boss) : undefined);
         return null;
       }
+      case 'deal': return fam === 'P' ? setDeal(this, cmd.customer, cmd.pickup) : 'Not possible now.';
+      case 'letMickGo': return fam === 'P' ? letMickGo(this) : 'Not possible now.';
       case 'equip': {
         const u = this.anyUnit(cmd.unit);
         if (!u || u.fam !== fam || u.loc === 'dead') return 'Not ours.';

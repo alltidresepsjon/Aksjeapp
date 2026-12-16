@@ -238,7 +238,7 @@ describe('one Port Halloran', () => {
     expect(o.done).toBe(true);
   });
   it('drives crates from Canal Docks to a Foundry speakeasy, saved and loaded halfway, and books them once', () => {
-    let w = newCity(12);
+    let w = newCity(12, 'normal', 'Nico', 'Corrado', 1); // the original chapter 3 goals (rules 1)
     activateChapter(w); winChapter(w); next(w); winChapter(w); next(w);
     expect(currentChapter(w)!.id).toBe('c3');
     const s0 = w.s;

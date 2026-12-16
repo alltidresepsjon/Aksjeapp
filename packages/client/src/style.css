@@ -156,6 +156,38 @@ h4.sub { margin: 14px 0 6px; color: var(--gold); font-family: Limelight, serif; 
 .modal.wide { width: min(720px, 100%); }
 .modal h2 { font-family: Limelight, serif; font-weight: 400; color: var(--gold); margin: 0 0 4px; text-align: center; }
 .lobby .row { cursor: default; }
+.modal.deal { width: min(640px, 100%); }
+.deal .slips { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0 6px; }
+.deal .slip { background: #e9dfc4; color: #2a2118; border-radius: 6px; padding: 10px; display: flex; flex-direction: column; gap: 8px; border: 2px solid transparent; }
+.deal .slip.on { border-color: var(--gold); }
+.deal .slip-txt { font-family: 'Courier New', monospace; font-size: 12.5px; line-height: 1.35; margin: 0; flex: 1; }
+.deal .slip .btn { width: 100%; color: var(--ink, #f1e6cc); }
+.deal .slip .btn.gold { color: #1a140c; }
+.deal .btn small { display: block; font-size: 11px; opacity: .85; font-weight: 400; }
+.deal .bar-pick .btn { text-align: left; }
+.deal .mis { padding: 6px 10px; margin: 4px 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.deal .mis.cur:has(.row-btns) { display: block; }
+.deal .mis p { margin: 0; }
+.deal > .row-btns { margin-top: 8px; }
+.deal .rosie { font-style: italic; color: var(--gold); margin: 6px 0; text-align: center; }
+.deal .bar-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.deal .ok { color: #cfe8c8; }
+.deal h4 { margin: 8px 0 4px; }
+@media (max-height: 340px) {
+  .deal.picked .slip-txt, .deal.picked .rosie { display: none; }
+}
+@media (max-height: 430px) {
+  .modal.deal { padding: 10px 12px; max-height: 96vh; }
+  .deal .slips { gap: 6px; margin: 6px 0 2px; }
+  .deal .slip { padding: 6px 8px; gap: 4px; }
+  .deal .slip-txt { font-size: 11px; line-height: 1.25; }
+  .deal .rosie { margin: 2px 0; font-size: 12px; }
+  .deal p { margin: 4px 0; font-size: 12.5px; }
+  .modal.deal h2 { font-size: 19px; margin-bottom: 0; }
+  .deal .btn { padding: 5px 10px; min-height: 0; }
+  .deal h4 { margin: 4px 0 2px; font-size: 13px; }
+  .deal > .row-btns { margin-top: 4px; }
+}
 
 /* ---------- phones ---------- */
 @media (max-width: 820px) {

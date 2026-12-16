@@ -12,6 +12,7 @@ import { HOUR } from './constants';
 import { BTYPES, RACKETS } from './data/buildings';
 import type { Building } from './types';
 import { BOUGHT_INCOME, DIFFICULTY, World, type WorldSave } from './sim/world';
+import { BUYERS, HERON_PAY, freshDeal } from './sim/deal';
 import { grantXp, type UnitInit } from './sim/units';
 import { personalize, personalizeChapter, type CampaignSave } from './campaign';
 
@@ -28,7 +29,8 @@ function firstSetup(fid: FamId): { setup: FamilySetup; chapter: ChapterDef } | n
 }
 
 /** A brand-new campaign: the whole city, Foundry Street open, the family at the bakery, the clock at 8:00 on day 1. */
-export function newCity(seed: number, difficulty: Difficulty = 'normal', heroFirst = 'Nico', familyName = 'Corrado'): World {
+/** `rules`: version of the chapter goals (2 for every new campaign; 1 = the original goals, for comparison in tests). */
+export function newCity(seed: number, difficulty: Difficulty = 'normal', heroFirst = 'Nico', familyName = 'Corrado', rules = 2): World {
   const names = { heroFirst, familyName };
   const layout = JSON.parse(personalize(JSON.stringify(cityLayout()), names));
   const first = CHAPTERS[0];
@@ -53,6 +55,7 @@ export function newCity(seed: number, difficulty: Difficulty = 'normal', heroFir
   w.s.camp = {
     chapter: 0, phase: 'briefing', started: [], settled: [], heroFirst, familyName,
     base: snapshot(w), stats: { days: 0, kills: 0, lost: 0, earned: 0 }, lastReport: null, fame: false, advance: 0, advanced: [],
+    rules,
   };
   return w;
 }
@@ -111,6 +114,18 @@ function cityAction(def: ChapterDef, a: ScriptAction): ScriptAction {
  * Starts the current chapter in the city: opens its district, brings in its people and places once, and sets the
  * chapter's goals and script. Nothing the player owns is reset. Idempotent per chapter for the one-time parts.
  */
+/** The chapter as this campaign plays it: new campaigns (rules 2) use the chapter's v2 goals, old ones the originals. */
+export function chapterRules(w: World, def: ChapterDef): Pick<ChapterDef, 'briefing' | 'tip' | 'objectives' | 'script' | 'news'> {
+  const v2 = (w.s.camp?.rules ?? 1) >= 2 ? def.v2 ?? {} : {};
+  const out = { briefing: v2.briefing ?? def.briefing, tip: v2.tip ?? def.tip, objectives: v2.objectives ?? def.objectives, script: v2.script ?? def.script, news: def.news };
+  // Mick left town instead of dying: chapter 5 opens on what is true
+  if (def.id === 'c5' && w.s.camp?.deal?.mick === 'left') {
+    out.briefing = ['Mick left on the night train. In the room he left behind: a Kessler banknote, folded twice. The Doyles were never more than hired muscle. Somebody paid them.', ...out.briefing.slice(1)];
+    out.news = ['Doyle Gang "betrayed" as Mick Doyle skips town; vows revenge on Corrado upstart', ...def.news.slice(1)];
+  }
+  return out;
+}
+
 export function activateChapter(w: World): ChapterDef {
   const s = w.s, c = s.camp!;
   const def = currentChapter(w);
@@ -149,18 +164,22 @@ export function activateChapter(w: World): ChapterDef {
     // gifts arrive at the bakery
     const home = w.hqOf(PLAYER);
     for (const m of def.gift) if (home) w.addVehicle(PLAYER, m, w.pf.nearestWalkable(w.jitter(home.door, 1.4)));
-    for (const t of def.news) w.news(t, true);
+    for (const t of chapterRules(w, def).news) w.news(t, true);
   }
+
+  // the order on the bakery counter (campaign rules 2): set out once, when Canal Docks first opens
+  if (first && (c.rules ?? 1) >= 2 && def.id === 'c3' && !c.deal) c.deal = freshDeal();
 
   // the chapter's goals and script (always fresh: a retry restores the checkpoint instead)
   const now = w.absHour();
   const sched = (day: number, hour: number) => scheduleAt(now, def.startHour, day, hour);
   const id = (o: string) => `${def.id}.${o}`;
-  s.objectives = def.objectives.map((o): Objective => ({
+  const rules = chapterRules(w, def);
+  s.objectives = rules.objectives.map((o): Objective => ({
     id: id(o.id), text: o.text, ...(o.short ? { short: o.short } : {}), def: cityDef(def, o.def, sched), optional: !!o.optional, after: o.after ? id(o.after) : '', done: false, failed: false, progress: '',
   }));
-  s.script = def.script.map((t): ScriptTrigger => ({
-    ...(t.at ? { at: sched(t.at.day, t.at.hour) } : {}), ...(t.on ? { on: id(t.on) } : {}), do: t.do.map((a) => cityAction(def, a)), fired: false,
+  s.script = rules.script.map((t): ScriptTrigger => ({
+    ...(t.at ? { at: sched(t.at.day, t.at.hour) } : {}), ...(t.on ? { on: id(t.on) } : {}), ...(t.if ? { if: t.if } : {}), do: t.do.map((a) => cityAction(def, a)), fired: false,
   }));
   c.base = snapshot(w);
   c.endNews = []; c.endSkipped = [];
@@ -238,6 +257,8 @@ export function settleChapter(w: World): CityReport {
     dead: [], levelUps: [], xp: [], hired: [], money: 0, businesses: 0, perDay: 0, crew: 0, cars: 0, day: s.day, hour: s.hour,
     headlines: [...(c.endNews ?? [])], skipped: [...(c.endSkipped ?? [])],
   };
+  const notes = dealNotes(w, def.id);
+  if (notes.length) report.notes = notes;
   c.endNews = []; c.endSkipped = [];
   for (const u of s.units) {
     if (u.fam !== PLAYER || u.cop) continue;
@@ -276,6 +297,21 @@ export function settleChapter(w: World): CityReport {
   c.chapter++;
   c.phase = c.chapter >= CHAPTERS.length ? 'ended' : 'report';
   return report;
+}
+
+/** The order's line in the chapter report (campaign rules 2): the receipt in chapter 3, Mick's fate in chapter 4. */
+function dealNotes(w: World, chapter: string): string[] {
+  const d = w.s.camp?.deal;
+  if (!d || (w.s.camp?.rules ?? 1) < 2) return [];
+  const hh = (h: number) => `${String(h).padStart(2, '0')}:00`;
+  if (chapter === 'c3' && d.receipt) {
+    const r = d.receipt;
+    return [r.customer === 'heron'
+      ? `Receipt: 4 crates for the ${BUYERS.heron.name}, day ${r.day} ${hh(r.hour)}. Paid $${HERON_PAY} on delivery.`
+      : `Receipt: 4 crates for the ${BUYERS.dock.name}, day ${r.day} ${hh(r.hour)}. Their doorman will talk on Larkin Avenue.`];
+  }
+  if (chapter === 'c4' && d.mick) return [d.mick === 'left' ? `Mick Doyle left town. Witnesses: ${Math.min(2, d.sources.length)}.` : 'Mick Doyle is dead.'];
+  return [];
 }
 
 /** Report → safehouse → briefing: the clock stays stopped. */

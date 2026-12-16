@@ -125,3 +125,32 @@ Nå:
 - Avslutter målet kapitlet, trykkes nyheten og lagres i `camp.endNews`. En bølge med nye fiender settes ikke ut på det stoppede kartet, men registreres som utgått i `camp.endSkipped`. `settleChapter` flytter begge inn i rapporten (`headlines`, `skipped`), som lagres i `lastReport`, så de vises også etter innlasting.
 - Én nyhet per utfall: nyheter har `topic` (`kill:mick`, `rob:bank.bank`, `finished:D`). Kapittelets egen overskrift erstatter spillets første melding om det samme.
 - Penger, premier og styrkeforhold i neste kapittel er ikke endret.
+
+## Én beslutning fra Canal Docks til Larkin Avenue (andre utviklingsrunde, del B)
+
+Kampanjeregler er versjonert i `camp.rules`. Nye kampanjer får versjon 2. Kampanjer uten `rules` (alle eldre lagringer) beholder de opprinnelige målene i kapittel 3 og 4. Kapitteldata for versjon 2 ligger i `ChapterDef.v2`, og `chapterRules()` velger riktig sett.
+
+**Utviklerbryter:** `npx tsx scripts/autoplay.ts --city easy --rules 1` spiller gammel versjon fra samme startverdi. I nettleseren gir `?rules=1` i adressen gammel versjon for et nytt spill. Det finnes ingen innstilling i hovedmenyen.
+
+**Tilstand:** `camp.deal` (`DealState`, se `sim/deal.ts`) holder kunde, hentested, krediterte kasser, kvittering, salgstimer per bar, kilder og Micks utfall. Den følger med i lagring og kapittelsjekkpunkt. Ny start av kapittel 3 gir en tom bestilling. Ny start av kapittel 4 beholder avtalen fra kapittel 3.
+
+**Kapittel 3:**
+- Påkrevde mål, i rekkefølge: en fungerende speakeasy med leder, bestillingen (kunde og hentested), 4 kasser til kunden, 4 salgstimer på rad med full lagerdekning.
+- Destilleri og +$2 500 er valgfrie. Lastebilgaven og premien på $500 er uendret.
+- Lossing går gjennom `creditUnload()` både manuelt og med fast rute. `delivered` teller alt, `credited` bare kundens kasser.
+- Kunden låses ved første krediterte kasse. Kvitteringen skrives én gang. Blue Heron betaler $180 én gang, Dock Club gir en kilde til kapittel 4.
+- Salgstimer registreres i `onHour` før lageret trekkes (20–03). Avbrudd, stengt bar eller tomt lager bryter rekken, midnatt gjør det ikke.
+
+**Kapittel 4:**
+- Ett påkrevd mål: Mick drept, eller Mick reist.
+- Kilder: Dock Club-dørvakten (fra kapittel 3), Ezio i Mercer Street og nattportieren på Larkin Hotel. Spør med «Ask about the receipt» på bygningskortet. Gjentatt spørsmål gir ingenting.
+- Ved 2/2 kan Mick slippes («Let Mick leave town», med bekreftelse). Han fjernes fra kartet uten dødsfall, XP eller nekrolog. Avisen, rapporten og første avsnitt i kapittel 5 følger utfallet.
+
+**Grensesnitt:**
+- I nye kampanjer viser målpanelet bare det aktive målet. Trykk på overskriften for å se alle.
+- Bestillingen og kildene åpnes fra målet («Order slips» / «The receipt»). Spillet står på pause mens panelet er åpent og går tilbake til forrige fart etterpå.
+- Testet ved 568×320, 667×375, 844×390 og 932×430 med 8 folk og 4 biler.
+
+**Tester:** `test/deal.test.ts` (18 tester) dekker regnestykkene i oppdraget: 14 + 1 kasser, 2 + lagring + 2, feil sted, bytte av bar, rute, $290,16 og $322,40, salgstimer, pengemangel og de fire kombinasjonene gjennom starten av kapittel 5.
+
+**Automatisk spiller (lett, startverdi 7/9/10):** Versjon 1 klarte 7/7, 4/7 og 4/7 kapitler, versjon 2 klarte 6/7, 7/7 og 6/7. Med versjon 2 ble kapittel 3 vunnet på dag 3–5 mot dag 6–10, fordi saldomålet ikke lenger er påkrevd. Spilleren tar alltid veien om å drepe Mick, så «Let Mick leave town» er bare prøvd i tester og i nettleseren.

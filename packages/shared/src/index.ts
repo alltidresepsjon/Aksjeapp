@@ -16,6 +16,7 @@ export * from './sim/traffic';
 export * from './sim/world';
 export * from './sim/ai';
 export * from './sim/objectives';
+export * from './sim/deal';
 export * from './campaign';
 export * from './cityCampaign';
 export * from './turf';

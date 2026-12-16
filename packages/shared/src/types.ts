@@ -23,7 +23,9 @@ export type BType =
 /** Things a unit can do at a building's door. */
 export type Act =
   | 'enter' | 'extort' | 'takeover' | 'buy' | 'crack' | 'torch' | 'cards'
-  | 'bribe' | 'spring' | 'load' | 'unload' | 'arm' | 'donate';
+  | 'bribe' | 'spring' | 'load' | 'unload' | 'arm' | 'donate'
+  /** chapter 4 (campaign rules 2): ask a witness where Sal's receipt was written */
+  | 'ask';
 
 export type UnitLoc = 'street' | 'inside' | 'car' | 'jail' | 'dead' | 'held';
 
@@ -257,7 +259,17 @@ export type ObjDef =
   | { k: 'crack'; tag: string }
   | { k: 'free'; tag: string }
   | { k: 'rob'; n: number }
-  | { k: 'car' };
+  | { k: 'car' }
+  /** campaign rules 2, chapter 3: a working speakeasy (racket, manager, not shut) */
+  | { k: 'bar' }
+  /** campaign rules 2, chapter 3: a buyer and a pick-up bar chosen for the order */
+  | { k: 'order' }
+  /** campaign rules 2, chapter 3: crates handed to the buyer at the pick-up bar (CampaignState.deal.credited) */
+  | { k: 'contract'; n: number }
+  /** campaign rules 2, chapter 3: one bar sells n hours in a row at the full rate, after the order is filled */
+  | { k: 'service'; n: number }
+  /** campaign rules 2, chapter 4: Mick is dead, or he has left town after two witnesses */
+  | { k: 'mick' };
 
 export interface Objective {
   id: string;
@@ -282,6 +294,8 @@ export type ScriptAction =
 export interface ScriptTrigger {
   at?: Stamp;
   on?: string;
+  /** only when this flag is set as the trigger comes due (one of two endings of the same goal) */
+  if?: string;
   do: ScriptAction[];
   fired?: boolean;
 }
@@ -317,6 +331,35 @@ export interface CampaignState {
   advanced: string[];
   /** Days played before the city existed (a campaign moved in from an old save); the city's own clock counts the rest. */
   dayOffset?: number;
+  /** Version of the chapter goals: 2 = the order that runs from Canal Docks to Larkin Avenue. Missing: the original goals. */
+  rules?: number;
+  /** The order on the bakery counter and what came of it (rules 2, chapters 3 and 4). */
+  deal?: DealState;
+}
+
+export type Buyer = 'dock' | 'heron';
+/** One decision that lasts from Canal Docks to Larkin Avenue (see cityCampaign.ts and docs/byen.md). */
+export interface DealState {
+  v: 1;
+  /** The buyer the first crates are promised to. Can change until the first crate is handed over (locked). */
+  customer?: Buyer;
+  /** The speakeasy the buyer collects from (building id). */
+  pickup?: number;
+  /** Crates handed to the buyer so far (never more than CONTRACT_CRATES); they never go into the bar's stock. */
+  credited: number;
+  locked?: boolean;
+  /** Written once, when the last promised crate comes in. */
+  receipt?: { customer: Buyer; day: number; hour: number; abs: number };
+  /** The Blue Heron's $180 has been paid (once). */
+  paid?: boolean;
+  /** Full-service streak per bar (building id): sales hours in a row at the full rate, and the absolute hour of the last. */
+  service: Record<string, { n: number; last: number }>;
+  /** The longest streak reached since the receipt. */
+  served: number;
+  /** Witnesses to where the receipt came from (unique ids: 'dock', 'ezio', 'watch'). */
+  sources: string[];
+  /** What became of Mick Doyle. */
+  mick?: 'killed' | 'left';
 }
 
 export interface CityReport {
@@ -345,6 +388,8 @@ export interface CityReport {
   headlines?: string[];
   /** Reactions the last goal would have set off, called off because the chapter was over (no one is put on a stopped map). */
   skipped?: string[];
+  /** One line each on what the chapter's decision came to (the order's receipt, Mick's fate). */
+  notes?: string[];
 }
 
 export interface WorldState {
