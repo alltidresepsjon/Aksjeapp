@@ -853,3 +853,11 @@ button, [data-a], [data-card], [data-tab] { touch-action: manipulation; -webkit-
 @media (max-height: 460px) { .ui2 .cm-head .mute { display: none; } .ui2 .cm-layers button { min-height: 36px; } }
 /* the diamond leaves the top left corner empty: the summary sits there */
 .ui2 .cm-host .cm-pick { right: auto; bottom: auto; top: 6px; max-width: 46%; flex-wrap: wrap; }
+/* the advisor's archive: filter chips and the pause switches */
+.ui2 #adv-log .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; align-items: center; }
+.ui2 #adv-log .adv-pz { border-top: 1px solid rgba(184,146,90,.25); padding-top: 6px; }
+.ui2 #adv-log .adv-pz .mute { font-size: 12px; margin-right: 4px; }
+/* on the advisor's paper the chips take the paper's ink */
+.ui2 #adv-log .chip { color: #3a2a18; border-color: rgba(90,60,30,.45); }
+.ui2 #adv-log .chip.on { background: var(--gold); color: #1a1408; border-color: var(--gold); }
+.ui2 #adv-log .adv-pz .mute { color: #5a4a32; }
