@@ -184,8 +184,23 @@ export interface Vehicle {
   driveBy: boolean;
   /** Current speed in tiles per second: cars speed up, slow for corners and brake before stopping. */
   spd?: number;
-  /** seconds spent waiting behind another car */
+  /** seconds spent waiting behind another car (old saves) */
   blk?: number;
+  /** Heading of the body on the map in radians (0 = +x, π/2 = +y). Old saves only have face. */
+  hd?: number;
+  /** Driving state along the current route (see sim/drive.ts). */
+  drv?: import('./sim/drive').DriveState;
+  /** The kerb spot this car is heading for or parked at (body centre and heading): reserved for it. */
+  park?: { x: number; y: number; h: number };
+  /** The building it is parked for (set on arrival; cleared when it drives off). */
+  at?: number;
+  /** The building the current drive is for, and the point asked for. */
+  dest?: number;
+  goal?: Pt;
+  /** A trip with a job at the end: who gets out and what they do there. */
+  trip?: { b: number; act: string; arg?: string; units: number[] };
+  /** A new destination given in the middle of a bend or a crossing: taken once the car is through. */
+  pend?: { x: number; y: number; b?: number };
 }
 
 export interface Payroll { precinct: number; hall: number; judge: number }

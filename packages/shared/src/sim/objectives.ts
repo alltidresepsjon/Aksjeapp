@@ -238,7 +238,7 @@ function fire(w: World, a: ScriptAction, ending: boolean) {
         const group = left.slice(0, VEHICLES.sedan.seats);
         left = left.slice(VEHICLES.sedan.seats);
         for (const u of group) w.board(u, v);
-        if (tgt) v.path = w.pf.findRoad(v, tgt.door);
+        if (tgt) w.driveTo(v, tgt.door, tgt.id);
         s.flags['autoexit:' + v.id] = 1;
       }
     }

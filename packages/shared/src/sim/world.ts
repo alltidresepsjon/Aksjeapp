@@ -11,7 +11,8 @@ import { VEHICLES } from '../data/vehicles';
 import { WEAPONS } from '../data/weapons';
 import { edgeSites, generateMap, type Layout, type MapData } from '../map/mapgen';
 import { PathFinder } from '../map/pathfind';
-import { mustYield } from './traffic';
+import type { Track } from './drive';
+import { driveAll, exitSpot, planDrive } from './driving';
 import { Rng } from '../rng';
 import type {
   Act, Building, FamId, Family, GameEvent, Manager, Objective, Pt, ScriptTrigger, Unit, Vehicle, VModel,
@@ -84,6 +85,8 @@ export class World {
   ai = new Map<FamId, AiMemory>();
   fired: string[] = [];
   private unitIdx = new Map<number, Unit>();
+  /** Drivable tracks of the cars' current routes (rebuilt from the saved state; not saved). */
+  tracks = new Map<number, Track>();
 
   constructor(init: WorldInit) {
     this.map = generateMap(init.layout);
@@ -195,6 +198,7 @@ export class World {
     this.fired = [...save.fired];
     this.difficulty = save.difficulty;
     this.unitIdx = new Map(this.s.units.map((u) => [u.id, u]));
+    this.tracks.clear();
     this.ai.clear();
   }
 
@@ -287,8 +291,26 @@ export class World {
       id: this.s.nextId++, fam, model, name: def.name, x: at.x, y: at.y, face: 0, hp: def.hp, maxHp: def.hp,
       path: [], seats: [], cargo: 0, route: null, dead: false, driveBy: true,
     };
+    v.hd = this.streetHeading(at);
+    v.face = Math.round(v.hd / (Math.PI / 2)) % 4;
     this.s.vehicles.push(v);
     return v;
+  }
+  /** The way a car standing here would point: along the street, in its lane's direction. */
+  streetHeading(at: Pt): number {
+    const tx = Math.floor(at.x), ty = Math.floor(at.y);
+    const road = (x: number, y: number) => x >= 0 && y >= 0 && x < this.map.w && y < this.map.h && this.map.tiles[y * this.map.w + x] === 0;
+    let best = 0, bs = -1;
+    for (let d = 0; d < 4; d++) {
+      const D = [[1, 0], [0, 1], [-1, 0], [0, -1]][d];
+      let run = 0;
+      for (let k = 1; k <= 4 && road(tx + D[0] * k, ty + D[1] * k); k++) run++;
+      const lane = this.pf.laneAt(d, tx, ty);
+      const inLane = Math.abs((d % 2 === 0 ? at.y : at.x) - lane) < 0.6 ? 2 : 0;
+      const sc = run + inLane;
+      if (sc > bs) { bs = sc; best = d; }
+    }
+    return best * (Math.PI / 2);
   }
   edgePoint(edge: 'N' | 'S' | 'E' | 'W'): Pt {
     if ((this.s.open ?? -1) !== -1 && this.map.dmask.length) return this.openEdge(edge);
@@ -404,6 +426,7 @@ export class World {
     if (s.tick % 10 === 0 && s.drops.length) s.drops = s.drops.filter((d) => d.until > s.time);
     for (const u of s.units) if (u.loc === 'street') this.tickUnit(u);
     for (const v of s.vehicles) if (!v.dead) this.tickVehicle(v);
+    driveAll(this);
     this.combat();
     this.police();
     this.upkeep();
@@ -879,7 +902,8 @@ export class World {
     if (v) v.seats = v.seats.filter((id) => id !== u.id);
     u.loc = 'street';
     u.car = -1;
-    const p = this.pf.nearestWalkable(this.jitter(v ?? u, 0.7));
+    // out on the kerb side, beside the body (a car still rolling lets them out where it is)
+    const p = v ? exitSpot(this, v, v.seats.length) : this.pf.nearestWalkable(this.jitter(u, 0.7));
     u.x = p.x; u.y = p.y;
   }
 
@@ -1199,14 +1223,20 @@ export class World {
   // ---------- vehicles ----------
   tickVehicle(v: Vehicle) {
     const s = this.s;
-    const def = VEHICLES[v.model];
     const driver = v.seats.length > 0;
+    // old saves: a car standing at a door counts as parked for that building
+    if (v.at === undefined && v.route && !v.path.length) {
+      const t = s.buildings[v.route.stage === 0 ? v.route.from : v.route.to];
+      if (t && dist(v, t.door) <= 1.6) v.at = t.id;
+    }
     if (v.route && driver && !v.path.length) {
       const r = v.route;
       const target = s.buildings[r.stage === 0 ? r.from : r.to];
       if (!target) { v.route = null; }
-      else if (dist(v, target.door) > 1.2) v.path = this.pf.findRoad(v, target.door);
-      else {
+      else if (v.at !== target.id) {
+        const err = planDrive(this, v, target.door, target.id);
+        if (err) { this.toast(v.fam, `${v.name}: ${err}`, v); v.route = null; }
+      } else {
         r.wait -= DT;
         if (r.wait <= 0) {
           this.cargoOp(v, target, r.stage === 0 ? 'load' : 'unload', !s.flags['oneshot:' + v.id]);
@@ -1216,39 +1246,23 @@ export class World {
         }
       }
     }
-    if (driver && v.path.length) {
-      const hurt = v.hp < v.maxHp * 0.3 ? 0.7 : 1;
-      const max = def.speed * hurt * (v.cargo > def.cargo / 2 ? 0.9 : 1);
-      const near = dist(v, v.path[0]);
-      // slow down into corners and brake before the last point; speed up on the straights
-      const want = v.path.length > 1 ? (near < 1.3 ? max * 0.55 : max) : Math.min(max, 1 + near * 1.8);
-      const cur = v.spd ?? 0;
-      // keep distance: wait behind a car in the lane ahead. A parked car (no driver or no
-      // route) that blocks for a long time is passed rather than waited on forever.
-      const blocker = s.vehicles.find((o) => o !== v && !o.dead &&
-        mustYield(v, v.face, o, o.face, o.seats.length > 0 && o.path.length > 0));
-      const parked = blocker && !(blocker.seats.length > 0 && blocker.path.length > 0);
-      if (blocker && !(parked && (v.blk ?? 0) > 2.5)) {
-        v.blk = (v.blk ?? 0) + DT;
-        v.spd = Math.max(0, cur - max * 3 * DT);
-        if (v.spd > 0.05) {
-          this.step(v, v.spd);
-          for (const id of v.seats) { const u = this.anyUnit(id); if (u) { u.x = v.x; u.y = v.y; } }
-        }
-        return;
-      }
-      v.blk = 0;
-      v.spd = cur < want ? Math.min(want, cur + max * 0.9 * DT) : Math.max(want, cur - max * 2.2 * DT);
-      this.step(v, Math.max(0.6, v.spd));
-      const dx = v.path.length ? v.path[0].x - v.x : 0, dy = v.path.length ? v.path[0].y - v.y : 0;
-      if (Math.abs(dx) + Math.abs(dy) > 0.01) v.face = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 0 : 2) : dy > 0 ? 1 : 3;
-      for (const id of v.seats) { const u = this.anyUnit(id); if (u) { u.x = v.x; u.y = v.y; } }
-      if (!v.path.length) { v.spd = 0; this.arrived(v); }
-    }
   }
+  /** Sends a car (see driving.ts): finds the road and a kerb spot. */
+  driveTo(v: Vehicle, goal: Pt, b?: number): string | null { return planDrive(this, v, goal, b); }
   arrived(v: Vehicle) {
-    // drop hostages at own buildings
     const s = this.s;
+    // a trip with a job at the end: the ones it was for get out and carry on to the door
+    if (v.trip) {
+      const t = v.trip; delete v.trip;
+      const b = s.buildings[t.b];
+      for (const id of t.units) {
+        const u = this.anyUnit(id);
+        if (!u || u.car !== v.id || u.loc !== 'car' || !b) continue;
+        this.unboard(u);
+        this.order(u, { k: 'goto', b: b.id, act: t.act as Act, arg: t.arg });
+      }
+    }
+    // drop hostages at own buildings
     if (s.flags['autoexit:' + v.id]) {
       delete s.flags['autoexit:' + v.id];
       for (const id of [...v.seats]) { const u = this.anyUnit(id); if (u && u.fam === v.fam) this.unboard(u); }
@@ -1744,7 +1758,25 @@ export class World {
         if (errs.every((e) => e) && cmd.act !== 'takeover') return errs[0];
         const takers = cmd.act === 'bribe' || cmd.act === 'buy' || cmd.act === 'arm' || cmd.act === 'spring' || cmd.act === 'crack' || cmd.act === 'torch' || cmd.act === 'cards'
           ? [us.find((u, i) => !errs[i])!] : us;
+        // the ones riding in a car with a driver go by car, the whole way: out at the kerb, then to the door
+        const byCar = new Map<number, Unit[]>();
         for (const u of us) {
+          if (u.loc !== 'car') continue;
+          const v = this.vehicle(u.car);
+          if (v && v.seats.length && dist(v, b.door) > 3 && (takers.includes(u) || cmd.act === 'extort' || cmd.act === 'takeover')) {
+            const l = byCar.get(v.id) ?? []; l.push(u); byCar.set(v.id, l);
+          }
+        }
+        for (const [vid, riders] of byCar) {
+          const v = this.vehicle(vid)!;
+          v.route = null;
+          const err = this.driveTo(v, b.door, b.id);
+          if (err) { byCar.delete(vid); continue; }
+          v.trip = { b: b.id, act: cmd.act, arg: cmd.arg, units: riders.map((u) => u.id) };
+        }
+        const riding = new Set([...byCar.values()].flat());
+        for (const u of us) {
+          if (riding.has(u)) continue;
           if (u.loc === 'car') this.unboard(u);
           if (takers.includes(u)) this.order(u, { k: 'goto', b: b.id, act: cmd.act, arg: cmd.arg });
           else if (cmd.act === 'extort' || cmd.act === 'takeover') this.order(u, { k: 'goto', b: b.id, act: cmd.act });
@@ -1758,7 +1790,18 @@ export class World {
       case 'board': {
         const v = this.vehicle(cmd.v);
         if (!v || v.fam !== fam) return 'Not our car.';
-        for (const u of mine(cmd.units)) if (u.loc !== 'car') this.order(u, { k: 'board', v: v.id });
+        // seats: the ones in it and the ones already on their way to it count
+        const coming = s.units.filter((u) => u.fam === fam && u.loc === 'street' && u.order.k === 'board' && (u.order as { v: number }).v === v.id);
+        const want = mine(cmd.units).filter((u) => u.loc !== 'car' && !coming.includes(u));
+        const free = Math.max(0, VEHICLES[v.model].seats - v.seats.length - coming.length);
+        const go = want.slice(0, free);
+        for (const u of go) this.order(u, { k: 'board', v: v.id });
+        if (want.length > free) {
+          const left = want.slice(free).map((u) => u.name.split(' ')[0]);
+          const msg = free ? `Only ${free} seat${free > 1 ? 's' : ''} free in the ${v.name}: ${left.join(', ')} stay${left.length > 1 ? '' : 's'} on foot.` : `The ${v.name} is full.`;
+          this.toast(fam, msg, v);
+          if (!go.length) return msg;
+        }
         return null;
       }
       case 'drive': {
@@ -1766,8 +1809,8 @@ export class World {
         if (!v || v.fam !== fam) return 'Not our car.';
         if (!v.seats.length) return 'Nobody is in the car to drive it.';
         v.route = null;
-        v.path = this.pf.findRoad(v, { x: cmd.x, y: cmd.y });
-        return null;
+        delete v.trip;
+        return this.driveTo(v, { x: cmd.x, y: cmd.y });
       }
       case 'exit': {
         const v = this.vehicle(cmd.v);
@@ -1779,9 +1822,10 @@ export class World {
       case 'cargo': {
         const v = this.vehicle(cmd.v), b = s.buildings[cmd.b];
         if (!v || v.fam !== fam || !b) return 'Not possible.';
-        if (dist(v, b.door) > 1.6) {
+        if (v.at !== b.id && dist(v, b.door) > 1.6) {
           if (!v.seats.length) return 'Nobody is in the car to drive it.';
-          v.path = this.pf.findRoad(v, b.door);
+          const err = this.driveTo(v, b.door, b.id);
+          if (err) return err;
           v.route = { from: b.id, to: b.id, stage: cmd.op === 'load' ? 0 : 1, wait: 0.5 };
           // one-shot trip: emulate with route then clear after op
           s.flags['oneshot:' + v.id] = 1;

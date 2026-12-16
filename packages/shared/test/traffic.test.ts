@@ -32,21 +32,23 @@ describe('traffic', () => {
     }
     expect(row).toBeGreaterThanOrEqual(0);
     const goal = { x: x0 + 19.5, y: row + 1.5 };
-    const start = w.pf.findRoad({ x: x0 + 0.5, y: row + 1.5 }, goal);
-    expect(start.length).toBeGreaterThan(0);
-    expect(start[start.length - 1].x - start[0].x).toBeGreaterThan(10);
-    const lead = w.addVehicle('P', 'sedan', { x: start[0].x + 1.6, y: start[0].y });
-    const back = w.addVehicle('P', 'sedan', { x: start[0].x, y: start[0].y });
-    for (const v of [lead, back]) { v.seats = [nico.id]; }
-    lead.path = w.pf.findRoad(lead, goal);
-    back.path = w.pf.findRoad(back, goal);
-    // the lead car crawls; the one behind must not drive into it
+    // two driven cars in the same lane, the second right behind the first, both heading the same way
+    const lead = w.addVehicle('P', 'sedan', { x: x0 + 4.5, y: row + 1.5 });
+    const back = w.addVehicle('P', 'sedan', { x: x0 + 2.5, y: row + 1.5 });
+    const helper = w.s.units.find((u) => u.fam === 'P' && u.id !== nico.id) ?? nico;
+    lead.seats = [nico.id]; back.seats = [helper.id];
+    for (const u of [nico, helper]) u.loc = 'car';
+    expect(w.driveTo(lead, goal)).toBeNull();
+    expect(w.driveTo(back, goal)).toBeNull();
+    expect(lead.path.length).toBeGreaterThan(0);
+    // the lead car brakes hard halfway and stands for a while; the one behind must stop behind it
     let min = Infinity;
-    for (let i = 0; i < 10 / DT; i++) {
-      lead.spd = 0;
+    for (let i = 0; i < 14 / DT; i++) {
+      if (i > 15 && i < 60 && lead.drv) { lead.drv.n = 0; lead.spd = 0; }
       w.tick();
-      if (lead.path.length && back.path.length) min = Math.min(min, Math.hypot(lead.x - back.x, lead.y - back.y));
+      min = Math.min(min, Math.hypot(lead.x - back.x, lead.y - back.y));
     }
-    expect(min).toBeGreaterThan(1);
+    expect(min).toBeGreaterThan(1.5);
+
   });
 });

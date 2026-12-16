@@ -13,6 +13,7 @@ export * from './map/pathfind';
 export * from './sim/units';
 export * from './sim/commands';
 export * from './sim/traffic';
+export * from './sim/drive';
 export * from './sim/world';
 export * from './sim/ai';
 export * from './sim/objectives';

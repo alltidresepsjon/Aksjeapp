@@ -178,85 +178,132 @@ export class PathFinder {
     return out;
   }
 
-  /**
-   * A route for a car: only on road tiles, straight along the streets with as few turns as possible,
-   * driving in the right-hand lane. Returns the corner points. Falls back to find() off the street grid.
-   */
-  findRoad(start: Pt, goal: Pt): Pt[] {
+  /** True for a road tile inside a crossing: road runs on through it both along x and along y. */
+  junction(x: number, y: number): boolean {
     const { w, h, tiles } = this.map;
-    const road = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && tiles[y * w + x] === TILE_ROAD && this.walk[y * w + x] === 1;
-    const snap = (p: Pt): Pt | null => {
+    const road = (a: number, b: number) => a >= 0 && b >= 0 && a < w && b < h && tiles[b * w + a] === TILE_ROAD;
+    if (!road(x, y)) return false;
+    let hx = 1, vy = 1;
+    for (let k = 1; k <= 2; k++) { if (road(x - k, y)) hx++; else break; }
+    for (let k = 1; k <= 2; k++) { if (road(x + k, y)) hx++; else break; }
+    for (let k = 1; k <= 2; k++) { if (road(x, y - k)) vy++; else break; }
+    for (let k = 1; k <= 2; k++) { if (road(x, y + k)) vy++; else break; }
+    return hx >= 3 && vy >= 3;
+  }
+
+  /** Lane line (x for a run along y, y for a run along x) for a car heading d through road tile t: the right-hand lane of a two-lane street, the tile itself on a one-lane stretch. */
+  laneAt(d: number, tx: number, ty: number): number {
+    const { w, h, tiles } = this.map;
+    const road = (a: number, b: number) => a >= 0 && b >= 0 && a < w && b < h && tiles[b * w + a] === TILE_ROAD;
+    const horiz = d % 2 === 0;
+    const c = horiz ? ty : tx;
+    const off = ((c % PERIOD) + PERIOD) % PERIOD;
+    if (off >= ROAD) return c + 0.5;
+    const band = c - off;
+    const both = horiz ? road(tx, band) && road(tx, band + 1) : road(band, ty) && road(band + 1, ty);
+    if (!both) return c + 0.5;
+    // heading +x: right is +y; -x: -y; +y: right is -x; -y: +x
+    const right = d === 0 || d === 3 ? 1 : 0;
+    return band + right + 0.5;
+  }
+
+  /**
+   * A route for a car: only on road tiles, straight along the streets with as few turns as possible, driving in
+   * the right-hand lane. Turns only inside crossings, never doubles back on the spot (a U-turn inside a crossing is
+   * a last resort), and never leaves the road: no road route gives an empty list, not a footpath.
+   * `head` (0..3: +x, +y, -x, -y) is the way the car points now: the route starts that way.
+   * `ahead` keeps the first turn at least that many tiles in front of the car (it needs room to turn).
+   * Returns the lane points: where the lane changes and the corners; the last one is the stop.
+   */
+  findRoad(start: Pt, goal: Pt, head?: number, ahead = 0, avoid?: Set<number>): Pt[] {
+    const { w, h, tiles } = this.map;
+    const road = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && tiles[y * w + x] === TILE_ROAD && this.walk[y * w + x] === 1 && !avoid?.has(y * w + x);
+    const snap = (p: Pt): { x: number; y: number } | null => {
       const tx = Math.floor(p.x), ty = Math.floor(p.y);
       if (road(tx, ty)) return { x: tx, y: ty };
-      for (let r = 1; r <= 3; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (road(tx + dx, ty + dy)) return { x: tx + dx, y: ty + dy };
-      return null;
+      let best: { x: number; y: number } | null = null, bd = 1e9;
+      for (let r = 1; r <= 3 && !best; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        if (!road(tx + dx, ty + dy)) continue;
+        const d = Math.hypot(tx + dx + 0.5 - p.x, ty + dy + 0.5 - p.y);
+        if (d < bd) { bd = d; best = { x: tx + dx, y: ty + dy }; }
+      }
+      return best;
     };
     const s = snap(start), g = snap(goal);
-    if (!s || !g) return this.find(start, goal);
-    if (s.x === g.x && s.y === g.y) return [{ x: goal.x, y: goal.y }];
-    // Dijkstra over (tile, heading) so that turning costs extra: cars keep to one lane and turn at crossings
+    if (!s || !g) return [];
     const D = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-    const n = w * h * 4;
+    // tiles on the starting straight that are too close for a first turn
+    const noTurn = new Set<number>();
+    if (head !== undefined && ahead > 0) {
+      for (let k = 0; k <= Math.ceil(ahead); k++) {
+        const x = s.x + D[head][0] * k, y = s.y + D[head][1] * k;
+        const along = head % 2 === 0 ? (x + 0.5 - start.x) * D[head][0] : (y + 0.5 - start.y) * D[head][1];
+        if (along < ahead) noTurn.add(y * w + x);
+      }
+    }
+    // the goal on the start tile, straight ahead: no search needed
+    if (s.x === g.x && s.y === g.y && head !== undefined) {
+      const along = head % 2 === 0 ? (goal.x - start.x) * D[head][0] : (goal.y - start.y) * D[head][1];
+      if (along > 0.3) { const L = this.laneAt(head, s.x, s.y); return [head % 2 === 0 ? { x: goal.x, y: L } : { x: L, y: goal.y }]; }
+    } else if (s.x === g.x && s.y === g.y) return [{ x: goal.x, y: goal.y }];
+    // Dijkstra over (tile, heading, turned-here): turning costs extra, only crossings allow turns, and a second
+    // turn in a row (a U-turn in the crossing) costs a lot
+    const n = w * h * 8;
     const cost = new Float32Array(n).fill(Infinity);
     const prev = new Int32Array(n).fill(-1);
     const heap = new Heap();
-    for (let d = 0; d < 4; d++) { const i = (s.y * w + s.x) * 4 + d; cost[i] = 0; heap.push(i, 0); }
+    const si = s.y * w + s.x;
+    for (let d = 0; d < 4; d++) {
+      if (head !== undefined && d !== head) continue;
+      const i = (si * 4 + d) * 2; cost[i] = 0; heap.push(i, 0);
+    }
     let end = -1, iter = 0;
-    while (heap.size && iter++ < 60000) {
+    while (heap.size && iter++ < 120000) {
       const cur = heap.pop();
       const c = cost[cur];
-      const cell = (cur / 4) | 0, cd = cur % 4;
+      const tf = cur & 1, cd = (cur >> 1) % 4, cell = (cur >> 1) >> 2;
       const cx = cell % w, cy = (cell / w) | 0;
-      if (cx === g.x && cy === g.y) { end = cur; break; }
+      if (cx === g.x && cy === g.y && c > 0) { end = cur; break; }
+      const canTurn = this.junction(cx, cy) && !noTurn.has(cell);
       for (let d = 0; d < 4; d++) {
-        if (d === (cd + 2) % 4 && c > 0) continue; // no U-turns mid-route
+        if (d === (cd + 2) % 4) continue;
+        const turn = d !== cd;
+        if (turn && !canTurn) continue;
         const nx = cx + D[d][0], ny = cy + D[d][1];
         if (!road(nx, ny)) continue;
-        const ni = (ny * w + nx) * 4 + d;
-        const nc = c + 1 + (d !== cd && c > 0 ? 2.5 : 0);
+        const ni = (((ny * w + nx) * 4 + d) << 1) | (turn ? 1 : 0);
+        const nc = c + 1 + (turn ? 2.5 + (tf ? 14 : 0) : 0);
         if (nc < cost[ni]) { cost[ni] = nc; prev[ni] = cur; heap.push(ni, nc); }
       }
     }
-    if (end < 0) return this.find(start, goal);
+    if (end < 0) return [];
     const steps: { x: number; y: number; d: number }[] = [];
-    for (let i = end; i !== -1 && prev[i] !== -1; i = prev[i]) { const cell = (i / 4) | 0; steps.push({ x: cell % w, y: (cell / w) | 0, d: i % 4 }); }
+    for (let i = end; i !== -1; i = prev[i]) { const cell = (i >> 1) >> 2; steps.push({ x: cell % w, y: (cell / w) | 0, d: (i >> 1) % 4 }); }
     steps.reverse();
-    // straight runs between turns
-    const runs: { d: number; to: { x: number; y: number } }[] = [];
-    for (const st of steps) {
-      const last = runs[runs.length - 1];
-      if (last && last.d === st.d) last.to = st; else runs.push({ d: st.d, to: st });
-    }
-    // lane line for a run: on a standard two-tile street, the tile on the driver's right; otherwise the tile itself
-    const lane = (d: number, t: { x: number; y: number }) => {
-      const horiz = d % 2 === 0;
-      const c = horiz ? t.y : t.x;
-      const off = ((c % PERIOD) + PERIOD) % PERIOD;
-      if (off >= ROAD) return c + 0.5;
-      const band = c - off; // first tile of the street
-      // heading +x: right is +y; -x: -y; +y: right is -x; -y: +x
-      const right = d === 0 || d === 3 ? 1 : 0;
-      return band + right + 0.5;
-    };
+    // the start tile carries the starting heading; the moves into each next tile carry theirs
     const out: Pt[] = [];
-    const L = runs.map((r) => lane(r.d, r.to));
-    // leave the kerb a little way down the first run, not sideways
-    const r0 = runs[0];
-    const along0 = r0.d % 2 === 0 ? start.x + D[r0.d][0] * 0.9 : start.y + D[r0.d][1] * 0.9;
-    for (let k = 0; k < runs.length; k++) {
-      const r = runs[k], horiz = r.d % 2 === 0;
-      if (k === 0) {
-        const endAlong = runs.length > 1 ? (horiz ? L[1] : L[1]) : (horiz ? goal.x : goal.y);
-        const a = (endAlong - along0) * D[r.d][horiz ? 0 : 1] > 0 ? along0 : horiz ? start.x : start.y;
-        out.push(horiz ? { x: a, y: L[0] } : { x: L[0], y: a });
+    const push = (p: Pt) => { const l = out[out.length - 1]; if (!l || Math.abs(l.x - p.x) > 1e-6 || Math.abs(l.y - p.y) > 1e-6) out.push(p); };
+    let d = steps.length > 1 ? steps[1].d : steps[0].d;
+    let L = this.laneAt(d, steps[0].x, steps[0].y);
+    for (let k = 1; k < steps.length; k++) {
+      const st = steps[k];
+      if (st.d !== d) {
+        // a corner where the old lane meets the new one
+        const nl = this.laneAt(st.d, st.x, st.y);
+        push(d % 2 === 0 ? { x: nl, y: L } : { x: L, y: nl });
+        d = st.d; L = nl;
+        continue;
       }
-      if (k < runs.length - 1) {
-        // the corner where this lane meets the next one
-        out.push(horiz ? { x: L[k + 1], y: L[k] } : { x: L[k], y: L[k + 1] });
-      } else {
-        out.push(horiz ? { x: goal.x, y: L[k] } : { x: L[k], y: goal.y });
+      const nl = this.laneAt(d, st.x, st.y);
+      if (Math.abs(nl - L) > 1e-6) {
+        // the lane moves over (a one-lane stretch): drift across over one tile
+        const a0 = d % 2 === 0 ? st.x + 0.5 - D[d][0] * 1 : st.y + 0.5 - D[d][1] * 1;
+        push(d % 2 === 0 ? { x: a0 - D[d][0] * 0.5, y: L } : { x: L, y: a0 - D[d][1] * 0.5 });
+        push(d % 2 === 0 ? { x: st.x + 0.5, y: nl } : { x: nl, y: st.y + 0.5 });
+        L = nl;
       }
     }
+    push(d % 2 === 0 ? { x: goal.x, y: L } : { x: L, y: goal.y });
     return out;
   }
 
