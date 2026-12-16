@@ -2,7 +2,7 @@
 
 import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js';
 import {
-  BTYPES, CHAPTERS, DISTRICTS, nightFactor, PathFinder, type Building, type Drop, type FamId, type GameEvent, type MapData, type Unit, type Vehicle, type ViewState,
+  BTYPES, CAR_SPEC, CHAPTERS, DISTRICTS, corners, nightFactor, PathFinder, poseAt, bodyCentre, type Building, type Drop, type FamId, type GameEvent, type MapData, type Unit, type Vehicle, type ViewState,
 } from '@bg/shared';
 import { drawGround, isParkBlock } from './ground';
 import { buildOutskirts, packProp, type Outskirts } from './outskirts';
@@ -112,6 +112,14 @@ export class WorldRenderer {
   private lights = new Container();
   private fx = new Graphics();
   private overlay = new Container();
+  /**
+   * Developer view of the driving (localStorage 'bg-debug-drive' = '1', or ?drive in a dev build): each car's
+   * centre line, its lanes' wheel tracks, the collision outline, the brake point, the reserved kerb spot,
+   * the speed and why it waits.
+   */
+  private driveDbg = typeof localStorage !== 'undefined' && (localStorage.getItem('bg-debug-drive') === '1' || (import.meta.env.DEV && location.search.includes('drive')));
+  private driveG = new Graphics();
+  private driveTxt = new Map<number, Text>();
   private bars = new Graphics();
   private texts: Text[] = [];
   private textUsed = 0;
@@ -193,6 +201,7 @@ export class WorldRenderer {
       this.parkCenters.push({ x: cx, y: cy });
     }
     this.overlay.addChild(this.bars);
+    if (this.driveDbg) this.overlay.addChild(this.driveG);
 
     this.headTex = Texture.from(glow('rgba(255,240,190,0.9)', 120));
     this.dotTex = Texture.from(dot(32));
@@ -882,6 +891,7 @@ export class WorldRenderer {
     }
     for (const [id, vs] of this.vehicles) if (vs.seen !== now) { vs.root.destroy({ children: true }); vs.body.destroy(); this.vehicles.delete(id); }
 
+    if (this.driveDbg) this.drawDriveDebug(view);
     this.syncAmbient(dt, view, ambient, seen);
     this.drawFx(dt, view, nf);
     this.drawBars(view, seen);
@@ -1005,6 +1015,51 @@ export class WorldRenderer {
         us.body.tint = mix(ambient, 0x000000, 0.08);
       }
     }
+  }
+
+  private drawDriveDebug(view: ViewState) {
+    const g = this.driveG.clear();
+    const tracks = (this.sess as unknown as { world?: { tracks: Map<number, import('@bg/shared').Track> } }).world?.tracks;
+    const line = (pts: { x: number; y: number }[], color: number, w = 1, a = 0.9) => {
+      if (pts.length < 2) return;
+      const q = pts.map((p) => toScreen(p.x, p.y));
+      g.moveTo(q[0].x, q[0].y); for (const p of q.slice(1)) g.lineTo(p.x, p.y);
+      g.stroke({ color, width: w, alpha: a });
+    };
+    const seenIds = new Set<number>();
+    for (const v of view.vehicles) {
+      if (v.dead) continue;
+      seenIds.add(v.id);
+      const sp = CAR_SPEC[v.model] ?? CAR_SPEC.sedan;
+      const tr = tracks?.get(v.id);
+      if (tr && v.path.length) {
+        // centre line (rear axle) and the two wheel tracks of the body centre's sides
+        const n = Math.max(2, Math.ceil(tr.len / 0.2));
+        const mid: { x: number; y: number }[] = [], l: typeof mid = [], rr: typeof mid = [];
+        for (let i = 0; i <= n; i++) {
+          const p = poseAt(tr, (tr.len * i) / n);
+          mid.push(p);
+          const nx = -Math.sin(p.h) * sp.wid / 2, ny = Math.cos(p.h) * sp.wid / 2;
+          l.push({ x: p.x + nx, y: p.y + ny }); rr.push({ x: p.x - nx, y: p.y - ny });
+        }
+        line(mid, 0x48d8ff, 1.5);
+        line(l, 0xffffff, 1, 0.4); line(rr, 0xffffff, 1, 0.4);
+        // brake point
+        const bp = v.drv?.bp;
+        if (bp !== undefined) { const p = bodyCentre(poseAt(tr, bp), sp); const q = toScreen(p.x, p.y); g.circle(q.x, q.y, 3).fill({ color: 0xff4040 }); }
+      }
+      // collision outline
+      const c = corners(v, v.hd ?? 0, sp);
+      line([...c, c[0]], 0xffd040, 1.2);
+      // reserved kerb spot
+      if (v.park && v.path.length) { const k = corners(v.park, v.park.h, sp); line([...k, k[0]], 0x60ff80, 1, 0.8); }
+      let t = this.driveTxt.get(v.id);
+      if (!t) { t = new Text({ text: '', style: { fontSize: 10, fill: 0xffffff, stroke: { color: 0x000000, width: 3 } } }); t.anchor.set(0.5, 1); this.overlay.addChild(t); this.driveTxt.set(v.id, t); }
+      const q = toScreen(v.x, v.y);
+      t.position.set(q.x, q.y - 30);
+      t.text = `${(v.spd ?? 0).toFixed(1)}${v.drv?.why ? ' · ' + v.drv.why : ''}`;
+    }
+    for (const [id, t] of this.driveTxt) if (!seenIds.has(id)) { t.destroy(); this.driveTxt.delete(id); }
   }
 
   private addShot(x0: number, y0: number, x1: number, y1: number, hit: boolean, w: string, target?: number) {

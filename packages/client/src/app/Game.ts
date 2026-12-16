@@ -57,6 +57,8 @@ export class Game {
   input!: Input;
   sel = new Set<number>();
   selVehicle = -1;
+  /** A car the camera rides along with (Locate); any camera move of the player's own ends it. */
+  private follow: { id: number; cx: number; cy: number } | null = null;
   selBuilding = -1;
   mode: Mode = 'none';
   routeFrom = -1;
@@ -318,6 +320,13 @@ export class Game {
     this.renderer.selected = this.sel;
     this.renderer.selectedVehicle = this.selVehicle;
     this.renderer.selectedBuilding = this.selBuilding;
+    // the camera rides with the followed car (smooth: the renderer's car position between ticks)
+    if (this.follow) {
+      const f = this.follow, r = this.renderer;
+      const car = v.vehicles.find((x) => x.id === f.id && !x.dead);
+      if (!car || Math.hypot(r.camX - f.cx, r.camY - f.cy) > 2) this.follow = null;
+      else { const p = this.sess.lerpCar(car.id, car.x, car.y, car.hd ?? 0); r.centerOnTile(p.x, p.y); f.cx = r.camX; f.cy = r.camY; }
+    }
     this.renderer.sync(dt);
     this.weather(dt, v);
     if (this.mmOpen) this.minimap.update(dt);
@@ -1232,7 +1241,12 @@ export class Game {
       case 'grpRename': void promptText('Rename the group', this.groups[id]?.name ?? '').then((n) => { if (n && this.groups[id]) { this.groups[id].name = n; this.opts.onSave?.(); this.refresh(); } }); return;
       case 'grpDelete': { const g = this.groups[id]; if (!g) return; void ask(`Delete the group "${g.name}"? The people stay in the family.`, 'Delete').then((ok) => { if (ok) { this.groups.splice(id, 1); this.opts.onSave?.(); this.refresh(); } }); return; }
       case 'mmPin': this.mmOpen = !this.mmOpen; this.minimap.update(0, true); this.closeOverlay(); return;
-      case 'locateCar': { const c = v.vehicles.find((x) => x.id === this.selVehicle); if (c) this.renderer.centerOnTile(c.x, c.y); this.moreOpen = false; break; }
+      case 'locateCar': {
+        // Locate shows the car and keeps it in view while it drives; dragging the map lets go
+        const c = v.vehicles.find((x) => x.id === this.selVehicle);
+        if (c) { this.renderer.centerOnTile(c.x, c.y); this.follow = { id: c.id, cx: this.renderer.camX, cy: this.renderer.camY }; }
+        this.moreOpen = false; break;
+      }
       case 'driveMode': this.setMode(this.mode === 'drive' ? 'none' : 'drive'); break;
       case 'loadMode': this.setMode(this.mode === 'load' ? 'none' : 'load'); break;
       case 'unloadMode': this.setMode(this.mode === 'unload' ? 'none' : 'unload'); break;
@@ -2068,7 +2082,7 @@ export class Game {
             <button class="cb ${this.mode === 'unload' ? 'on' : ''}" data-a="unloadMode" title="Tap one of your speakeasies to unload">Deliver</button>
             ${c.route ? '<button class="cb on" data-a="stopRoute" title="Stop the supply route">Route ■</button>' : `<button class="cb ${this.mode === 'routeFrom' || this.mode === 'routeTo' ? 'on' : ''}" data-a="route" title="Loop between a distillery or pier and a speakeasy">Route…</button>`}
             <button class="cb ${this.moreOpen ? 'on' : ''}" data-a="more" title="Drive, board or get out, drive-by, find it">More</button>`;
-          moreItems = `<button class="mb" data-a="locateCar">Locate<small>Show the ${esc(def.name)} on the map</small></button>
+          moreItems = `<button class="mb" data-a="locateCar">Locate<small>Show the ${esc(def.name)} and follow it</small></button>
             <button class="mb" data-a="driveMode">Drive…<small>Tap the street to drive there</small></button>
             ${aboard ? '<button class="mb" data-a="exit">Everyone out</button>' : '<button class="mb" data-a="boardNear">Board<small>The nearest free hand gets in</small></button>'}
             <button class="mb ${c.driveBy ? 'on' : ''}" data-a="driveBy" data-v="${c.driveBy ? 0 : 1}">Drive-by ${c.driveBy ? 'ON' : 'OFF'}<small>Passengers shoot from the windows</small></button>
@@ -2076,7 +2090,7 @@ export class Game {
         } else {
           items = `<button class="cb ${this.mode === 'drive' ? 'on' : ''}" data-a="driveMode" title="Tap the street to drive there">Drive</button>
             ${boardOrExit}
-            <button class="cb" data-a="locateCar" title="Show it on the map">Locate</button>
+            <button class="cb" data-a="locateCar" title="Show it and follow it (drag the map to let go)">Locate</button>
             <button class="cb ${this.moreOpen ? 'on' : ''}" data-a="more" title="Drive-by, route, deselect">More</button>`;
           moreItems = `<button class="mb ${c.driveBy ? 'on' : ''}" data-a="driveBy" data-v="${c.driveBy ? 0 : 1}">Drive-by ${c.driveBy ? 'ON' : 'OFF'}<small>Passengers shoot from the windows</small></button>
             ${c.route ? '<button class="mb" data-a="stopRoute">Stop the route</button>' : ''}
