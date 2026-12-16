@@ -72,6 +72,10 @@ export class Game {
   private ovPaused = false;
   private bizFilter = 'mine';
   private goalsOpen = true;
+  /** While a lesson runs the panel shows one goal; a tap on the heading shows them all. */
+  private goalsAll = false;
+  /** The lesson, carried by the building card while it is open (the separate bubble hides then). */
+  private cardTip = '';
   private mmOpen = true;
   private moreOpen = false;
   private cardMore = false;
@@ -705,7 +709,11 @@ export class Game {
     };
     $('#goals', r).onclick = (e) => {
       const t = e.target as HTMLElement;
-      if (t.closest('[data-g="fold"]')) { this.goalsOpen = !this.goalsOpen; this.refresh(); return; }
+      if (t.closest('[data-g="fold"]')) {
+        // during a lesson: first tap shows every goal, the next folds back to one
+        if (this.lessonOn() && this.goalsOpen) this.goalsAll = !this.goalsAll; else this.goalsOpen = !this.goalsOpen;
+        this.refresh(); return;
+      }
       const id = t.closest<HTMLElement>('[data-goal]')?.dataset.goal;
       if (id) this.findGoal(id);
     };
@@ -861,8 +869,8 @@ export class Game {
     this.strip(v);
     this.applyIcons();
     this.arrows(v);
-    this.card(v);
     this.tutorial(v);
+    this.card(v);
     if (this.ov) this.overview(v);
     const r = this.root;
     r.classList.toggle('mm-folded', !this.mmOpen);
@@ -872,6 +880,16 @@ export class Game {
     r.style.setProperty('--ctxw', ctx.offsetWidth + 'px');
     r.style.setProperty('--goalw', ($('#goals', r).offsetWidth || 0) + 'px');
     r.style.setProperty('--row-h', Math.max(ctx.offsetHeight, stripH, 48) + 'px');
+    // the portrait strip gets exactly the room between the minimap and the action bar, measured, never under either
+    const view = $('#view', r).getBoundingClientRect(), strip = $('#strip', r);
+    if (view.width && getComputedStyle(ctx).display !== 'none') {
+      const c = ctx.getBoundingClientRect(), m = $('#mm', r).getBoundingClientRect();
+      const sameRow = c.top < strip.getBoundingClientRect().bottom && c.bottom > strip.getBoundingClientRect().top;
+      strip.style.left = Math.round((m.width ? m.right : view.left) - view.left + 6) + 'px';
+      strip.style.right = sameRow ? Math.round(view.right - c.left + 6) + 'px' : '';
+    }
+    strip.classList.toggle('more-r', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 2);
+    strip.classList.toggle('more-l', strip.scrollLeft > 2);
     r.classList.toggle('has-card', this.selBuilding >= 0);
     const affordable = v.ads.filter((a) => a.fee <= fam.money).length;
     const badge = $('#ov-badge', r);
@@ -939,9 +957,12 @@ export class Game {
     const obs = v.objectives;
     const main = obs.filter((o) => !o.optional);
     const done = main.filter((o) => o.done).length;
-    const show = obs.filter((o) => this.goalState(o, v).active).slice(0, 3);
-    const head = `<button class="g-head" data-g="fold"><b>${esc(this.opts.title.replace(/^Chapter (\d+):/, 'Ch. $1 ·'))}</b><span class="g-count">${done}/${main.length}</span><span class="g-fold">${this.goalsOpen ? '▴' : '▾'}</span></button>`;
-    const lines = this.goalsOpen ? show.map((o) => `<button class="g-line ${o.optional ? 'opt' : ''}" data-goal="${esc(o.id)}"><span class="g-txt">${esc(this.opts.names ? this.opts.names(o.text) : o.text)}</span>${o.progress ? `<span class="g-prog">${esc(o.progress)}</span>` : ''}<span class="g-find" aria-hidden="true">◎</span></button>`).join('') : '';
+    const active = obs.filter((o) => this.goalState(o, v).active);
+    const compact = this.lessonOn() && !this.goalsAll;
+    const show = compact ? [...active.filter((o) => !o.optional), ...active.filter((o) => o.optional)].slice(0, 1) : active.slice(0, 3);
+    const more = compact && active.length > 1 ? `<span class="g-more">+${active.length - 1}</span>` : '';
+    const head = `<button class="g-head" data-g="fold"><b>${esc(this.opts.title.replace(/^Chapter (\d+):/, 'Ch. $1 ·'))}</b><span class="g-count">${done}/${main.length}</span>${more}<span class="g-fold">${this.goalsOpen && !compact ? '▴' : '▾'}</span></button>`;
+    const lines = this.goalsOpen ? show.map((o) => `<button class="g-line ${o.optional ? 'opt' : ''}" data-goal="${esc(o.id)}" title="${esc(o.text)}"><span class="g-txt">${esc(this.opts.names ? this.opts.names(o.short ?? o.text) : o.short ?? o.text)}</span>${o.progress ? `<span class="g-prog">${esc(o.progress)}</span>` : ''}<span class="g-find" aria-hidden="true">◎</span></button>`).join('') : '';
     setHtml(box, head + lines);
     box.classList.toggle('folded', !this.goalsOpen);
   }
@@ -1021,20 +1042,21 @@ export class Game {
   private lastSaveDay = 0;
   private tutStep = -1;
   private tutT = 0;
+  private lessonOn() { return this.tutStep >= 0 && !!$('#adv-tut', this.root).className; }
   private tutorial(v: ViewState) {
     const el2 = $('#adv-tut', this.root);
-    if (v.chapter !== 'c1' || this.sess.isNet || store.getItem('bg-tutorial-done')) { if (el2.className) { el2.className = ''; this.glow(null); } return; }
+    if (v.chapter !== 'c1' || this.sess.isNet || store.getItem('bg-tutorial-done')) { this.cardTip = ''; if (el2.className) { el2.className = ''; this.glow(null); } return; }
     const P = this.sess.fam;
     const mine = v.units.filter((u) => u.fam === P);
     const hq = v.buildings.find((b) => b.hqOf === P);
     const owned = v.buildings.filter((b) => b.owner === P && b.type !== 'hq').length;
-    const steps: { text: string; glow?: string; done: () => boolean }[] = [
+    const steps: { text: string; card?: string; glow?: string; done: () => boolean }[] = [
       { text: 'Nico, listen to your uncle. First, pick yourself: tap your portrait at the bottom of the screen, or the man in the pale hat outside the bakery.', glow: '#strip .pc.hero', done: () => mine.some((u) => u.hero && this.sel.has(u.id)) },
-      { text: 'Good. Now tap one of the little shops next door, the ones with striped awnings, and press Extort. A polite visit; they will pay.', done: () => mine.some((u) => (u.order.k === 'goto' && u.order.act === 'extort') || u.task?.k === 'extort') || owned > 0 },
+      { text: 'Good. Now tap one of the little shops next door, the ones with striped awnings, and press Extort. A polite visit; they will pay.', card: 'Press Extort: a polite visit, and they will pay.', done: () => mine.some((u) => (u.order.k === 'goto' && u.order.act === 'extort') || u.task?.k === 'extort') || owned > 0 },
       { text: 'Charm makes them pay faster. Bring the whole family: press All at the bottom right, then send them to other shops.', glow: '#ctx [data-a="all"]', done: () => this.sel.size >= 2 },
       { text: 'Waiting costs nothing but time. Press 2× or 3× up top to hurry the day along.', glow: '#speed', done: () => this.sess.speed >= 2 || this.sess.skipping },
       { text: 'Every shop pays by the hour while it is open. Take four of them; the goal at the top left counts them. Need more hands? Overview, then the Herald, has men looking for work.', glow: '#h-over', done: () => owned >= 4 || v.hour >= 18.5 },
-      { text: 'Night is coming, and the Doyles with it. Select everyone, tap the Corrado Bakery and press "Go inside / guard".', glow: '#ctx [data-a="all"]', done: () => !!hq && mine.filter((u) => u.loc === 'inside' && u.bld === hq.id).length >= 2 },
+      { text: 'Night is coming, and the Doyles with it. Select everyone, tap the Corrado Bakery and press "Go inside / guard".', card: 'Press "Go inside / guard" so they hold the bakery tonight.', glow: '#ctx [data-a="all"]', done: () => !!hq && mine.filter((u) => u.loc === 'inside' && u.bld === hq.id).length >= 2 },
       { text: 'Inside, they shoot from the windows and heal up. Keep Nico alive. Arrows at the edge show where trouble is, and you can tap me any time to read what I have heard. Good luck.', done: () => this.tutT > 12 },
     ];
     if (this.tutStep < 0) { this.tutStep = 0; this.tutShownAt = performance.now(); }
@@ -1046,10 +1068,18 @@ export class Game {
       this.tutT = 0;
       this.tutMini = false;
       this.tutShownAt = performance.now();
-      if (this.tutStep >= steps.length) { store.setItem('bg-tutorial-done', '1'); el2.className = ''; this.glow(null); return; }
+      if (this.tutStep >= steps.length) { store.setItem('bg-tutorial-done', '1'); el2.className = ''; this.cardTip = ''; this.glow(null); return; }
       audio.click();
     }
     const cur = steps[this.tutStep];
+    // a building card is open: the lesson moves into the card and the bubble steps aside
+    if (this.selBuilding >= 0) {
+      this.cardTip = `Lesson ${this.tutStep + 1} of ${steps.length}: ${cur.card ?? cur.text}`;
+      el2.className = 'show hidden-by-card';
+      this.glow(cur.glow ?? null);
+      return;
+    }
+    this.cardTip = '';
     el2.className = 'show' + (this.tutMini ? ' mini' : '');
     setHtml(el2, `<small>Lesson ${this.tutStep + 1} of ${steps.length}<span class="fold">${this.tutMini ? 'Tap to read ▾' : 'Hide ▴'}</span></small>${esc(this.opts.names ? this.opts.names(cur.text) : cur.text)}<button class="skip" data-tut="skip">Skip the lessons</button>`);
     this.glow(cur.glow ?? null);
@@ -1413,7 +1443,7 @@ export class Game {
     // the first few jobs show at once; the rest (managers, rackets, guards, shop) behind "More"
     const shown = acts.slice(0, 4), rest = acts.slice(4);
     const moreBody = rest.join('') + extra;
-    setHtml(card, `<button class="x" data-a="closeCard" aria-label="Close">×</button><h3>${title}</h3><div class="meta">${esc(b.street)} · ${meta.join(' · ')}</div>${prog}${hint}<div class="acts">${shown.join('')}</div>
+    setHtml(card, `<button class="x" data-a="closeCard" aria-label="Close">×</button><h3>${title}</h3><div class="meta">${esc(b.street)} · ${meta.join(' · ')}</div>${this.cardTip ? `<div class="card-tip">${esc(this.opts.names ? this.opts.names(this.cardTip) : this.cardTip)}</div>` : ''}${prog}${hint}<div class="acts">${shown.join('')}</div>
       ${moreBody ? (this.cardMore ? `<div class="cmore">${rest.length ? `<div class="acts">${rest.join('')}</div>` : ''}${extra}</div><button class="btn more-btn noic" data-a="cardMore">Less ▴</button>` : `<button class="btn more-btn noic" data-a="cardMore">More ▾</button>`) : ''}`);
     card.classList.add('show');
   }
