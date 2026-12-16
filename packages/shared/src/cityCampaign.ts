@@ -9,7 +9,8 @@ import { DISTRICTS, cityLayout, cityTag, districtOfChapter } from './data/city';
 import { VEHICLES } from './data/vehicles';
 import type { CampaignState, CityReport, Difficulty, FamId, Objective, ObjDef, ScriptAction, ScriptTrigger, Unit, VModel } from './types';
 import { HOUR } from './constants';
-import { BTYPES } from './data/buildings';
+import { BTYPES, RACKETS } from './data/buildings';
+import type { Building } from './types';
 import { DIFFICULTY, World, type WorldSave } from './sim/world';
 import { grantXp, type UnitInit } from './sim/units';
 import { personalize, personalizeChapter, type CampaignSave } from './campaign';
@@ -154,7 +155,7 @@ export function activateChapter(w: World): ChapterDef {
   const sched = (day: number, hour: number) => scheduleAt(now, def.startHour, day, hour);
   const id = (o: string) => `${def.id}.${o}`;
   s.objectives = def.objectives.map((o): Objective => ({
-    id: id(o.id), text: o.text, def: cityDef(def, o.def, sched), optional: !!o.optional, after: o.after ? id(o.after) : '', done: false, failed: false, progress: '',
+    id: id(o.id), text: o.text, ...(o.short ? { short: o.short } : {}), def: cityDef(def, o.def, sched), optional: !!o.optional, after: o.after ? id(o.after) : '', done: false, failed: false, progress: '',
   }));
   s.script = def.script.map((t): ScriptTrigger => ({
     ...(t.at ? { at: sched(t.at.day, t.at.hour) } : {}), ...(t.on ? { on: id(t.on) } : {}), do: t.do.map((a) => cityAction(def, a)), fired: false,
@@ -166,10 +167,39 @@ export function activateChapter(w: World): ChapterDef {
 }
 
 /** Money per day the family's open businesses bring in at the moment (the same rule as the hourly books). */
+/**
+ * The family's books for one day, as they stand now (an estimate from what is owned and who is on the payroll,
+ * not money already paid). The top bar, Businesses and the chapter report all show these same numbers.
+ * Places counts every earning property the family holds, the headquarters included.
+ */
+export interface DailyBooks { places: number; gross: number; wages: number; net: number }
+export function dailyBooks(
+  st: { buildings: Building[]; units: Pick<Unit, 'fam' | 'loc' | 'wage'>[]; open?: number },
+  fam: FamId = PLAYER,
+): DailyBooks {
+  const open = st.open ?? -1;
+  let places = 0, gross = 0, wages = 0;
+  for (const b of st.buildings) {
+    if (b.owner !== fam) continue;
+    if (b.manager) wages += b.manager.wage;
+    if (b.burned || (open !== -1 && b.district !== undefined && b.district >= 0 && !((open >> b.district) & 1))) continue;
+    const inc = buildingPerDay(b);
+    if (inc > 0) places++;
+    gross += inc;
+  }
+  for (const u of st.units) if (u.fam === fam && (u.loc === 'street' || u.loc === 'inside' || u.loc === 'car')) wages += u.wage;
+  gross = Math.round(gross); wages = Math.round(wages);
+  return { places, gross, wages, net: gross - wages };
+}
+/** What one property brings in a day: its trade (more with a manager) and a running racket. */
+export function buildingPerDay(b: Building): number {
+  if (!b.owner || b.burned) return 0;
+  const def = BTYPES[b.type];
+  const trade = def.income * (b.size === 6 ? 1.6 : 1) * (b.manager ? 1 + b.manager.skill * 0.08 : 1);
+  return trade + (b.racket && b.manager && b.shut <= 0 ? RACKETS[b.racket].income : 0);
+}
 export function perDay(w: World, fam: FamId = PLAYER): number {
-  let sum = 0;
-  for (const b of w.s.buildings) if (b.owner === fam && !b.burned && w.isOpenB(b)) sum += businessPerDay(w, b.id);
-  return Math.round(sum);
+  return dailyBooks({ buildings: w.s.buildings, units: w.s.units, open: w.s.open }, fam).gross;
 }
 /** One building's takings per day (before wages and managers). */
 export function businessPerDay(w: World, id: number): number {
@@ -223,12 +253,16 @@ export function settleChapter(w: World): CityReport {
   for (const u of s.units) if (u.fam === PLAYER && (u.loc === 'street' || u.loc === 'inside' || u.loc === 'car')) u.hp = u.maxHp;
   const crew = s.units.filter((u) => u.fam === PLAYER && u.loc !== 'dead' && !u.cop);
   report.money = Math.round(fam.money);
-  report.businesses = s.buildings.filter((b) => b.owner === PLAYER && BTYPES[b.type].business && b.type !== 'hq').length;
-  report.perDay = perDay(w);
+  const books = dailyBooks({ buildings: s.buildings, units: s.units, open: s.open });
+  report.businesses = books.places;
+  report.perDay = books.gross;
+  report.wages = books.wages;
+  report.net = books.net;
   report.crew = crew.length;
   report.cars = s.vehicles.filter((v) => !v.dead && v.fam === PLAYER).length;
   const st = c.stats;
-  st.days += Math.max(1, s.day - base.day + 1);
+  // the city has one clock: days played is simply the day it is now (a chapter settled on the same day adds none)
+  st.days = campaignDays(w);
   st.kills += Math.max(0, s.units.filter((u) => u.fam === PLAYER).reduce((a, u) => a + u.kills, 0) - base.kills);
   st.lost += report.dead.length;
   st.earned += Math.max(0, report.earned + def.reward - repaid);
@@ -244,6 +278,9 @@ export function toSafehouse(w: World) { const c = w.s.camp!; if (c.phase === 're
 export function toBriefing(w: World) { const c = w.s.camp!; if (c.phase === 'safehouse' || c.phase === 'report') c.phase = 'briefing'; }
 
 /** What Uncle Tommaso would lend now (see World.advanceOffer). */
+/** Days the campaign has lasted, by the city's own clock (plus days from an old save it was moved in from). */
+export function campaignDays(w: World): number { return (w.s.camp?.dayOffset ?? 0) + w.s.day; }
+
 export function canAdvance(w: World): number { return w.advanceOffer(); }
 export function takeAdvance(w: World): number {
   const amt = w.advanceOffer();
@@ -335,6 +372,7 @@ export function migrateV1(old: CampaignSave, seed = old.seed): { world: World; n
   c.phase = c.chapter >= CHAPTERS.length ? 'ended' : old.completed.length ? 'safehouse' : 'briefing';
   s.objectives = []; s.script = [];
   c.stats = { ...(old.stats ?? { days: 0, kills: 0, lost: 0, earned: 0 }) };
+  c.dayOffset = c.stats.days ? c.stats.days - s.day : 0;
   c.base = snapshot(w);
   if (done.length) notes.push(`${done.length === 1 ? 'Chapter' : 'Chapters'} ${done.map((d) => d.num).join(', ')} ${done.length === 1 ? 'is' : 'are'} marked as done and ${done.length === 1 ? 'its district is' : 'their districts are'} open. The old save did not record who owns which building there, so those buildings start as the chapters described them.`);
   notes.push('A chapter that was in progress in the old save starts again from its beginning.');

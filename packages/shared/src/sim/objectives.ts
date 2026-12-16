@@ -49,7 +49,8 @@ function evaluate(w: World, o: Objective): boolean {
       return n >= d.n;
     }
     case 'cash': {
-      const earned = Math.max(0, fam.money - (s.flags.startMoney ?? 0));
+      // growth of the till since the chapter began; an advance from Uncle Tommaso is borrowed, not earned
+      const earned = Math.max(0, fam.money - (s.flags.startMoney ?? 0) - (s.camp?.advance ?? 0));
       o.progress = `$${Math.round(earned).toLocaleString('en-US')} / $${d.n.toLocaleString('en-US')}`;
       return earned >= d.n;
     }

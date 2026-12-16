@@ -9,7 +9,7 @@ import { store } from '../ui/storage';
 import { ask, notice } from '../ui/dialog';
 import {
   CHAPTERS, DISTRICTS, SPEC_INFO, TURF_FAMILIES, WEAPONS, WEAPON_LIST, DIFFICULTY, XP_PER_LEVEL, BTYPES,
-  activateChapter, canAdvance, carWhere, cityCrew, citySave, currentChapter, districtOfChapter, loadCity, migrateV1, newCity,
+  activateChapter, campaignDays, canAdvance, carWhere, cityCrew, citySave, currentChapter, districtOfChapter, loadCity, migrateV1, newCity,
   personalize, settleChapter, toBriefing, toSafehouse,
   type CampaignSave, type CitySave, type CityReport, type Difficulty, type LobbyPlayer, type ServerMsg, type StatKey, type Layout, type Unit, type WeaponId, type World,
 } from '@bg/shared';
@@ -401,7 +401,8 @@ export class App {
       <div class="sub">Chapter ${c.num}: ${esc(c.title)}</div>
       <div class="story">${esc(OUTRO[c.id] ?? rep.text)}</div>
       <ul><li>Cash: ${money(rep.money)} (${rep.earned >= 0 ? '+' : ''}${money(rep.earned)} during the chapter, ${money(rep.reward)} from friends of the family${rep.repaid ? `, ${money(rep.repaid)} of it paid back to Uncle Tommaso` : ''})</li>
-        <li>The family holds ${rep.businesses} business${rep.businesses === 1 ? '' : 'es'} bringing in about ${money(rep.perDay)} a day · ${rep.crew} people · ${rep.cars} car${rep.cars === 1 ? '' : 's'}</li>
+        <li>${rep.businesses} propert${rep.businesses === 1 ? 'y' : 'ies'} · ${money(rep.perDay)} gross · ${money(rep.wages ?? 0)} wages · <b>${money(rep.net ?? rep.perDay)} net a day</b> <small class="mute">(estimated)</small></li>
+        <li>${rep.crew} people · ${rep.cars} car${rep.cars === 1 ? '' : 's'}</li>
         ${rep.xp.map((x) => `<li>${esc(x.name)}: +${x.xp} XP${rep.levelUps.find((l) => l.name === x.name) ? ` — <b class="gold">level ${rep.levelUps.find((l) => l.name === x.name)!.level}!</b>` : ''}</li>`).join('')}
         ${rep.dead.length ? `<li class="hot">Buried: ${rep.dead.map(esc).join(', ')}</li>` : ''}
         ${rep.hired.length ? `<li>Joined the family: ${rep.hired.map(esc).join(', ')}</li>` : ''}</ul>
@@ -443,7 +444,7 @@ export class App {
     const w = this.world;
     const camp = w?.s.camp;
     if (!w || !camp || camp.fame) return;
-    const st = camp.stats;
+    const st = { ...camp.stats, days: Math.max(camp.stats.days, campaignDays(w)) };
     const mult = w.difficulty === 'easy' ? 0.8 : w.difficulty === 'hard' ? 1.3 : 1;
     const chapters = camp.settled.length;
     const score = Math.round((chapters * 1000 + st.earned / 5 + st.kills * 15 - st.lost * 60 - st.days * 5 + (won ? 2000 : 0)) * mult);

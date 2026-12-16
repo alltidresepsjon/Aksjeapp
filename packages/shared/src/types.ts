@@ -261,6 +261,7 @@ export type ObjDef =
 export interface Objective {
   id: string;
   text: string;
+  short?: string;
   def: ObjDef;
   optional: boolean;
   after: string;
@@ -310,10 +311,15 @@ export interface CampaignState {
   advance: number;
   /** Chapters an advance was already given in (once per chapter). */
   advanced: string[];
+  /** Days played before the city existed (a campaign moved in from an old save); the city's own clock counts the rest. */
+  dayOffset?: number;
 }
 
 export interface CityReport {
   chapter: string;
+  /** daily books at the end of the chapter (see dailyBooks): places = businesses, perDay = gross */
+  wages?: number;
+  net?: number;
   won: boolean;
   text: string;
   /** cash at the end minus cash at the start of the chapter, before the reward */

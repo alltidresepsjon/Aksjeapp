@@ -11,7 +11,7 @@ import { store } from '../ui/storage';
 import { ask } from '../ui/dialog';
 import { Application, Graphics, Sprite, Texture } from 'pixi.js';
 import {
-  BTYPES, DISTRICTS, OFFICIALS, PERIOD, RACKETS, SPEC_INFO, repLevel, VEHICLES, VEHICLE_LIST, WEAPONS, WEAPON_LIST, isNight, isOpen, nightFactor,
+  BTYPES, DISTRICTS, OFFICIALS, buildingPerDay, dailyBooks, PERIOD, RACKETS, SPEC_INFO, repLevel, VEHICLES, VEHICLE_LIST, WEAPONS, WEAPON_LIST, isNight, isOpen, nightFactor,
   type Act, type Building, type Command, type GameEvent, type Objective, type Racket, type Stance, type StatKey, type Unit, type Vehicle, type ViewState, type WeaponId,
 } from '@bg/shared';
 import { WorldRenderer, type Hit } from '../render/WorldRenderer';
@@ -1085,16 +1085,7 @@ export class Game {
   private hud(v: ViewState) {
     const r = this.root;
     const fam = v.families[this.sess.fam];
-    let inc = 0;
-    const open = v.open ?? -1;
-    for (const b of v.buildings) if (b.owner === fam.id && !b.burned && (open === -1 || b.district === undefined || b.district < 0 || (open >> b.district) & 1)) {
-      inc += BTYPES[b.type].income * (b.size === 6 ? 1.6 : 1) * (b.manager ? 1 + b.manager.skill * 0.08 : 1);
-      if (b.racket && b.shut <= 0 && b.manager) inc += RACKETS[b.racket].income;
-    }
-    let wages = 0;
-    for (const u of v.units) if (u.fam === fam.id && (u.loc === 'street' || u.loc === 'inside' || u.loc === 'car')) wages += u.wage;
-    for (const b of v.buildings) if (b.owner === fam.id && b.manager) wages += b.manager.wage;
-    const net = inc - wages;
+    const net = dailyBooks(v, fam.id).net;
     $('#h-cash', r).textContent = money(fam.money);
     const ib = $('#h-inc', r);
     ib.textContent = `${net >= 0 ? '+' : ''}${money(net)}/day`;
@@ -1198,17 +1189,16 @@ export class Game {
     const list = all.filter((b) => f === 'mine' ? b.owner === P : f === 'rivals' ? !!b.owner && b.owner !== P : f === 'free' ? !b.owner && !b.burned && b.type !== 'hq' : f.startsWith('d') ? b.district === +f.slice(1) : true);
     const districts = this.sess.map.districts?.length ? [...new Set(all.map((b) => b.district ?? -1))].filter((d) => d >= 0).sort((a, b) => a - b) : [];
     const mineCount = all.filter((b) => b.owner === P).length;
-    let perDay = 0;
-    for (const b of all) if (b.owner === P && !b.burned) perDay += BTYPES[b.type].income * (b.size === 6 ? 1.6 : 1) * (b.manager ? 1 + b.manager.skill * 0.08 : 1) + (b.racket && b.manager && b.shut <= 0 ? RACKETS[b.racket].income : 0);
+    const books = dailyBooks(v, P);
     const chips = [['mine', `Ours (${mineCount})`], ['rivals', 'Rivals'], ['free', 'Free'], ['all', 'All'], ...districts.map((d) => [`d${d}`, this.sess.map.districts[d]])];
     const rows = list.sort((a, b) => (a.district ?? 0) - (b.district ?? 0) || a.name.localeCompare(b.name)).slice(0, 160).map((b) => {
       const own = b.owner ? v.families[b.owner] : null;
-      const inc = BTYPES[b.type].income * (b.size === 6 ? 1.6 : 1) * (b.manager ? 1 + b.manager.skill * 0.08 : 1) + (b.racket && b.manager && b.shut <= 0 ? RACKETS[b.racket].income : 0);
+      const inc = b.owner ? buildingPerDay(b) : BTYPES[b.type].income * (b.size === 6 ? 1.6 : 1);
       const contested = Object.entries(b.prog).some(([fid, val]) => fid !== b.owner && val > 3);
       const notes = [b.manager ? `manager ${esc(b.manager.name.split(' ')[0])}` : '', b.racket ? RACKETS[b.racket].name : '', b.burned ? 'burned' : '', contested ? '<span class="hot">under attack</span>' : ''].filter(Boolean).join(' · ');
       return `<div class="row biz" data-a="findb" data-id="${b.id}"><div class="dot" style="background:${own?.color ?? '#555'}"></div><div class="info"><b>${BTYPES[b.type].icon} ${esc(b.name)}</b><div class="stats">${esc(b.street)}${b.district !== undefined && b.district >= 0 && this.sess.map.districts?.length ? ` · ${esc(this.sess.map.districts[b.district])}` : ''} · ${own ? esc(own.short) : b.burned ? 'burned out' : 'independent'}${notes ? ' · ' + notes : ''}</div></div><div class="st">${inc ? money(inc) + '/day' : ''}<br><span class="gold">Find ◎</span></div></div>`;
     }).join('');
-    return `<div class="bizhead"><b>${mineCount} ${mineCount === 1 ? "place" : "places"}</b> ${mineCount === 1 ? "brings" : "bring"} in about <b class="gold">${money(perDay)}</b> a day before wages.</div>
+    return `<div class="bizhead"><b>${books.places} propert${books.places === 1 ? 'y' : 'ies'}</b> · ${money(books.gross)} gross · ${money(books.wages)} wages · <b class="gold">${money(books.net)} net a day</b> <small class="mute">(estimated)</small></div>
       <div class="chips">${chips.map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-a="bizf" data-v="${k}">${esc(l)}</button>`).join('')}</div>
       ${rows || '<p class="mute center">Nothing here yet.</p>'}`;
   }

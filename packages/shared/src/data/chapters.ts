@@ -43,6 +43,8 @@ export interface NpcSetup {
 export interface ChapterObjective {
   id: string;
   text: string;
+  /** A few words for the goal panel on a small screen; the full text stays in Goals. */
+  short?: string;
   def: ObjDef;
   optional?: boolean;
   after?: string;
@@ -98,9 +100,9 @@ export const CHAPTERS: ChapterDef[] = [
     families: [P(), { ...DOYLE, money: 150, aggression: 0.2, cap: 4, statLo: 1, statHi: 2, edge: true }],
     npcs: [{ fam: 'D', count: 2, at: 'doyle1' }, { fam: 'D', count: 1, at: 'doyle2' }],
     objectives: [
-      { id: 'o1', text: 'Win over 4 businesses on Foundry Street (reaching 4 is enough)', def: { k: 'control', n: 4 } },
-      { id: 'o2', text: 'Hold the Corrado Bakery through the night (until 2:00 on day 2)', def: { k: 'defend', tag: 'hq', untilDay: 2, untilHour: 2 } },
-      { id: 'o3', text: 'Optional: drive the Doyles off Foundry Street (take both Doyle buildings)', def: { k: 'capture', tag: 'doyle' }, optional: true },
+      { id: 'o1', text: 'Win over 4 businesses on Foundry Street (reaching 4 is enough)', short: 'Control 4 businesses', def: { k: 'control', n: 4 } },
+      { id: 'o2', text: 'Hold the Corrado Bakery through the night (until 2:00 on day 2)', short: 'Hold bakery until 02:00', def: { k: 'defend', tag: 'hq', untilDay: 2, untilHour: 2 } },
+      { id: 'o3', text: 'Optional: drive the Doyles off Foundry Street (take both Doyle buildings)', short: 'Take both Doyle buildings', def: { k: 'capture', tag: 'doyle' }, optional: true },
     ],
     script: [
       { at: { day: 1, hour: 19 }, do: [{ k: 'news', text: 'Doyle men seen drinking on Kettle St, "talking about bread"', big: true }, { k: 'toast', text: 'Rumour: the Doyles will hit the bakery tonight. Get people inside it.' }] },
@@ -135,10 +137,10 @@ export const CHAPTERS: ChapterDef[] = [
       { fam: 'D', count: 1, at: 'dC', inside: true },
     ],
     objectives: [
-      { id: 'o1', text: 'Have a car (one you already own counts; garages sell them)', def: { k: 'car' } },
-      { id: 'o2', text: 'Kidnap Petey Sullivan, the Doyle bagman', def: { k: 'kidnap', tag: 'runner' } },
-      { id: 'o3', text: 'Bring Petey to the bakery on Foundry Street and interrogate him', def: { k: 'interrogate', tag: 'runner' }, after: 'o2' },
-      { id: 'o4', text: 'Optional: control 6 businesses on Mercer Street', def: { k: 'control', n: 6 }, optional: true },
+      { id: 'o1', text: 'Have a car (one you already own counts; garages sell them)', short: 'Get a car', def: { k: 'car' } },
+      { id: 'o2', text: 'Kidnap Petey Sullivan, the Doyle bagman', short: 'Kidnap Petey', def: { k: 'kidnap', tag: 'runner' } },
+      { id: 'o3', text: 'Bring Petey to the bakery on Foundry Street and interrogate him', short: 'Interrogate Petey at the bakery', def: { k: 'interrogate', tag: 'runner' }, after: 'o2' },
+      { id: 'o4', text: 'Optional: control 6 businesses on Mercer Street', short: 'Control 6 on Mercer St', def: { k: 'control', n: 6 }, optional: true },
     ],
     script: [
       { on: 'o2', do: [{ k: 'news', text: 'Doyle collector vanishes on Mercer St; shopkeepers "saw nothing"', big: true }, { k: 'wave', fam: 'D', n: 3, tag: 'hq', edge: 'N' }] },
@@ -167,10 +169,10 @@ export const CHAPTERS: ChapterDef[] = [
     families: [P(), { ...KESSLER, money: 600, aggression: 0.2, cap: 6, statLo: 2, statHi: 4 }],
     npcs: [{ fam: 'K', count: 2, at: 'kclub', inside: true }, { fam: 'K', count: 2, at: 'kwh' }],
     objectives: [
-      { id: 'o1', text: 'Open a Distillery racket behind a front', def: { k: 'racket', kind: 'still', n: 1 } },
-      { id: 'o2', text: 'Open a Speakeasy racket', def: { k: 'racket', kind: 'speakeasy', n: 1 } },
-      { id: 'o3', text: 'Deliver 10 crates of liquor to your speakeasies (counted from now)', def: { k: 'deliver', n: 10 } },
-      { id: 'o4', text: 'Build a war chest: bring in $2,500 more from your businesses and rackets', def: { k: 'income', n: 2500 } },
+      { id: 'o1', text: 'Open a Distillery racket behind a front', short: 'Open a Distillery', def: { k: 'racket', kind: 'still', n: 1 } },
+      { id: 'o2', text: 'Open a Speakeasy racket', short: 'Open a Speakeasy', def: { k: 'racket', kind: 'speakeasy', n: 1 } },
+      { id: 'o3', text: 'Deliver 10 crates of liquor to your speakeasies (counted from now)', short: 'Deliver 10 crates', def: { k: 'deliver', n: 10 } },
+      { id: 'o4', text: 'Build a war chest: have $2,500 more in the till than when the chapter began', short: 'War chest: +$2,500 cash', def: { k: 'cash', n: 2500 } },
     ],
     script: [
       { at: { day: 2, hour: 23 }, do: [{ k: 'wave', fam: 'K', n: 3, tag: 'hq', edge: 'E' }, { k: 'news', text: 'Kessler trucks seen circling Canal Docks', big: true }] },
@@ -203,8 +205,8 @@ export const CHAPTERS: ChapterDef[] = [
       { fam: 'D', count: 2, at: 'r3' },
     ],
     objectives: [
-      { id: 'o1', text: 'Kill Mick Doyle', def: { k: 'kill', tag: 'mick' } },
-      { id: 'o2', text: 'Optional: take the Blue Heron', def: { k: 'capture', tag: 'heron' }, optional: true },
+      { id: 'o1', text: 'Kill Mick Doyle', short: 'Kill Mick Doyle', def: { k: 'kill', tag: 'mick' } },
+      { id: 'o2', text: 'Optional: take the Blue Heron', short: 'Take the Blue Heron', def: { k: 'capture', tag: 'heron' }, optional: true },
     ],
     script: [
       { on: 'o1', do: [{ k: 'news', text: 'MICK DOYLE FOUND DEAD ON LARKIN AVE', big: true }, { k: 'wave', fam: 'D', n: 4, tag: 'hq', edge: 'N' }] },
@@ -237,9 +239,9 @@ export const CHAPTERS: ChapterDef[] = [
       { fam: 'D', count: 2, at: 'dwh' },
     ],
     objectives: [
-      { id: 'o1', text: 'Optional: burn the Doyle warehouses', def: { k: 'destroy', tag: 'dwh' }, optional: true },
-      { id: 'o2', text: 'Capture Doyle Hall', def: { k: 'capture', tag: 'dhq' } },
-      { id: 'o3', text: 'Crack the safe in Doyle Hall and find the ledger', def: { k: 'crack', tag: 'dhq' }, after: 'o2' },
+      { id: 'o1', text: 'Optional: burn the Doyle warehouses', short: 'Burn the Doyle warehouses', def: { k: 'destroy', tag: 'dwh' }, optional: true },
+      { id: 'o2', text: 'Capture Doyle Hall', short: 'Capture Doyle Hall', def: { k: 'capture', tag: 'dhq' } },
+      { id: 'o3', text: 'Crack the safe in Doyle Hall and find the ledger', short: 'Crack the Doyle Hall safe', def: { k: 'crack', tag: 'dhq' }, after: 'o2' },
     ],
     script: [
       { at: { day: 1, hour: 21 }, do: [{ k: 'wave', fam: 'D', n: 3, tag: 'hq', edge: 'E' }] },
@@ -273,9 +275,9 @@ export const CHAPTERS: ChapterDef[] = [
       { fam: 'K', count: 2, at: 'kwh' },
     ],
     objectives: [
-      { id: 'o1', text: 'Get Dot Okafor out of jail', def: { k: 'free', tag: 'dot' } },
-      { id: 'o2', text: 'Rob $4,000 from First Halloran Savings (at night)', def: { k: 'rob', n: 4000 } },
-      { id: 'o3', text: 'Optional: take the Golden Wheel casino', def: { k: 'capture', tag: 'kcasino' }, optional: true },
+      { id: 'o1', text: 'Get Dot Okafor out of jail', short: 'Free Dot Okafor', def: { k: 'free', tag: 'dot' } },
+      { id: 'o2', text: 'Rob $4,000 from First Halloran Savings (at night)', short: 'Rob $4,000 from the bank', def: { k: 'rob', n: 4000 } },
+      { id: 'o3', text: 'Optional: take the Golden Wheel casino', short: 'Take the Golden Wheel', def: { k: 'capture', tag: 'kcasino' }, optional: true },
     ],
     script: [
       { on: 'o2', do: [{ k: 'news', text: 'SAFE-CRACKERS EMPTY FIRST HALLORAN VAULT', big: true }, { k: 'wave', fam: 'K', n: 4, tag: 'hq', edge: 'N', weapon: 'tommy' }] },
@@ -310,9 +312,9 @@ export const CHAPTERS: ChapterDef[] = [
       { fam: 'K', count: 3, at: 'kwh' },
     ],
     objectives: [
-      { id: 'o1', text: 'Kill Victor Kessler', def: { k: 'kill', tag: 'victor' } },
-      { id: 'o2', text: 'Capture Kessler Manor', def: { k: 'capture', tag: 'khq' } },
-      { id: 'o3', text: 'Optional: burn the Kessler warehouses', def: { k: 'destroy', tag: 'kwh' }, optional: true },
+      { id: 'o1', text: 'Kill Victor Kessler', short: 'Kill Victor Kessler', def: { k: 'kill', tag: 'victor' } },
+      { id: 'o2', text: 'Capture Kessler Manor', short: 'Capture Kessler Manor', def: { k: 'capture', tag: 'khq' } },
+      { id: 'o3', text: 'Optional: burn the Kessler warehouses', short: 'Burn the Kessler warehouses', def: { k: 'destroy', tag: 'kwh' }, optional: true },
     ],
     script: [
       { at: { day: 2, hour: 22 }, do: [{ k: 'wave', fam: 'K', n: 4, tag: 'hq', edge: 'S', weapon: 'tommy', car: true }, { k: 'news', text: 'Kessler cars seen massing on the Heights', big: true }] },

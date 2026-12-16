@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BTYPES, CHAPTERS, DISTRICTS, DT, HOUR, activateChapter, citySave, cityLayout, currentChapter, loadCity, newCity, perDay, scheduleAt,
-  settleChapter, toBriefing, toSafehouse, type World, newCampaign, migrateV1, canAdvance, takeAdvance,
+  settleChapter, toBriefing, toSafehouse, type World, newCampaign, migrateV1, canAdvance, takeAdvance, campaignDays, dailyBooks,
 } from '../src';
 
 const run = (w: World, seconds: number) => { for (let i = 0; i < seconds / DT; i++) { w.tick(); if (w.s.result) break; } };
@@ -188,5 +188,53 @@ describe('one Port Halloran', () => {
       }
       winChapter(w);
     }
+  });
+  it('counts days by the city clock: six chapters settled on day 1 are one day, a night later is two', () => {
+    const w = newCity(6);
+    activateChapter(w);
+    for (let i = 0; i < 6; i++) { if (i) next(w); winChapter(w); }
+    expect(w.s.day).toBe(1);
+    expect(w.s.camp!.stats.days).toBe(1);
+    // the next chapter starts after midnight
+    next(w);
+    while (w.s.day === 1) w.tick();
+    winChapter(w);
+    expect(w.s.camp!.stats.days).toBe(2);
+    expect(campaignDays(w)).toBe(2);
+  });
+
+  it('keeps the old days of a campaign moved in from a v1 save', () => {
+    const old = newCampaign(3); old.chapter = 1; old.completed = ['c1']; old.stats = { days: 4, kills: 0, lost: 0, earned: 0 };
+    const { world: w } = migrateV1(old);
+    expect(campaignDays(w)).toBe(4);
+    next(w); while (w.s.day < 2) w.tick(); winChapter(w);
+    expect(w.s.camp!.stats.days).toBe(5);
+  });
+
+  it('shows the same daily books in the chapter report and in Businesses', () => {
+    const w = newCity(8);
+    activateChapter(w);
+    const shop = w.s.buildings.find((b) => b.district === 0 && b.type === 'grocer' && !b.owner)!;
+    shop.owner = 'P';
+    const rep = winChapter(w);
+    const books = dailyBooks({ buildings: w.s.buildings, units: w.s.units, open: w.s.open });
+    expect(books.places).toBe(2); // the bakery and the grocery
+    expect(rep.businesses).toBe(books.places);
+    expect(rep.perDay).toBe(books.gross);
+    expect(rep.wages).toBe(books.wages);
+    expect(rep.net).toBe(books.gross - books.wages);
+  });
+
+  it('measures the chapter 3 war chest as growth of the till, not counting an advance', () => {
+    const w = newCity(9);
+    activateChapter(w); winChapter(w); next(w); winChapter(w); next(w);
+    expect(currentChapter(w)!.id).toBe('c3');
+    const o = w.s.objectives.find((x) => x.id === 'c3.o4')!;
+    expect(o.def.k).toBe('cash');
+    const start = w.s.flags.startMoney!;
+    w.s.families.P.money = start + 2400; run(w, 1);
+    expect(o.done).toBe(false);
+    w.s.families.P.money = start + 2600; run(w, 1);
+    expect(o.done).toBe(true);
   });
 });
