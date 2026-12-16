@@ -1405,7 +1405,8 @@ export class Game {
     const open = isOpen(v.hour), night = isNight(v.hour);
     const inside = v.units.filter((u) => u.loc === 'inside' && u.bld === b.id && u.fam === this.sess.fam);
     const meta: string[] = [esc(owner)];
-    if (def.income && !b.burned) meta.push(`${money(def.income * (b.size === 6 ? 1.6 : 1))}/day`);
+    if (def.income && !b.burned) meta.push(`${money(def.income * (b.size === 6 ? 1.6 : 1) * (b.owner && b.how === 'buy' ? 1.25 : 1))}/day`);
+    if (b.owner && b.how === 'buy') meta.push(own ? 'bought: loyal owner' : 'bought');
     if (own && inside.length) meta.push(`${inside.length} inside`);
     let prog = '';
     const entries = Object.entries(b.prog).sort((a, c) => c[1] - a[1]);
@@ -1419,7 +1420,7 @@ export class Game {
       else acts.push(`<button class="btn" data-a="walk">Go here${n}</button>`);
       if (def.business && !own && !b.burned && b.type !== 'hq' && !b.owner) acts.push(`<button class="btn gold" data-a="act" data-v="extort" ${disabled(open)} title="Quiet. Faster with Charm. Shops are open 8:00–20:00.">Extort${n}<small>${open ? 'quiet · by day' : 'closed now'}</small></button>`);
       if (def.business && !own && !b.burned) acts.push(`<button class="btn red" data-a="act" data-v="takeover" title="Loud. Faster with Muscle. Clear out any defenders first.">Muscle in${n}<small>loud · any time</small></button>`);
-      if (!b.owner && def.price) acts.push(`<button class="btn" data-a="act" data-v="buy" ${disabled(open && fam.money >= b.price)}>${b.burned ? 'Rebuild' : 'Buy'} ~${money(b.price * (b.burned ? 1.2 : 1) * (fam.payroll.hall > 0 ? 0.7 : 1))}</button>`);
+      if (!b.owner && def.price) acts.push(`<button class="btn" data-a="act" data-v="buy" ${disabled(open && fam.money >= b.price)} title="No heat. Better name in town, a little every day. +25% income. The owner stays loyal: rivals take it slower.">${b.burned ? 'Rebuild' : 'Buy'} ~${money(b.price * (b.burned ? 1.2 : 1) * (fam.payroll.hall > 0 ? 0.7 : 1))}<small>${open ? 'no heat · +rep · +25% $' : 'offices closed'}</small></button>`);
       if (b.type === 'church') acts.push(`<button class="btn gold" data-a="act" data-v="donate" title="Improves your standing with ordinary people">Donate $250</button>`);
       if (b.type === 'precinct' || b.type === 'cityhall' || b.type === 'courthouse') {
         const o = OFFICIALS[b.type];
@@ -1503,6 +1504,7 @@ export const HELP_HTML = `
 <li><b>Right-click</b> (PC) or <b>long-press</b> (mobile) does the obvious thing: walk there, go inside, muscle in.</li>
 <li><b>Aggression</b>: <i>Passive</i> holds fire and stays unnoticed, <i>Defend</i> shoots back, <i>Attack</i> opens fire on any rival and chases them. <i>Flee when hurt</i> sends them back to safety at low health. Weapon range and Aim decide who wins a shootout; standing next to a wall gives cover.</li>
 <li><b>Cars</b>: select crew and tap your car to get in, then select the car and tap the map to drive. Passengers shoot from the windows (drive-by). Trucks carry liquor crates, and a <i>supply route</i> keeps them moving on their own.</li>
+<li><b>Taking a shop</b>: <i>Extort</i> is free and quiet but only works by day. <i>Muscle in</i> works any time, also on rivals' shops, but brings heat. <i>Buy</i> costs cash and brings no heat. A bought shop pays 25% more, its owner stays loyal so rivals take it slower, and the town speaks better of you every morning.</li>
 <li><b>Money</b>: legal shops pay by day (8:00–20:00). Rackets behind a front pay at night, and every racket needs a manager. Speakeasies need crates from a distillery or the smugglers' pier.</li>
 <li><b>Heat</b>: gunfire and crime build heat. From 50 the police hunt that person. Bribe officials, lay low inside a building, or pay bail when someone is arrested.</li>
 <li><b>Specialists</b>: the safecracker robs banks and safes, the arsonist burns buildings, the hitman kills unseen, the card sharp wins money and rumours, the fixer gets people out of jail and gets better prices.</li>

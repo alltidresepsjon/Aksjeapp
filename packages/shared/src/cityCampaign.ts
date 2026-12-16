@@ -11,7 +11,7 @@ import type { CampaignState, CityReport, Difficulty, FamId, Objective, ObjDef, S
 import { HOUR } from './constants';
 import { BTYPES, RACKETS } from './data/buildings';
 import type { Building } from './types';
-import { DIFFICULTY, World, type WorldSave } from './sim/world';
+import { BOUGHT_INCOME, DIFFICULTY, World, type WorldSave } from './sim/world';
 import { grantXp, type UnitInit } from './sim/units';
 import { personalize, personalizeChapter, type CampaignSave } from './campaign';
 
@@ -196,7 +196,7 @@ export function buildingPerDay(b: Building): number {
   if (!b.owner || b.burned) return 0;
   const def = BTYPES[b.type];
   const trade = def.income * (b.size === 6 ? 1.6 : 1) * (b.manager ? 1 + b.manager.skill * 0.08 : 1);
-  return trade + (b.racket && b.manager && b.shut <= 0 ? RACKETS[b.racket].income : 0);
+  return (trade + (b.racket && b.manager && b.shut <= 0 ? RACKETS[b.racket].income : 0)) * (b.how === 'buy' ? BOUGHT_INCOME : 1);
 }
 export function perDay(w: World, fam: FamId = PLAYER): number {
   return dailyBooks({ buildings: w.s.buildings, units: w.s.units, open: w.s.open }, fam).gross;
@@ -208,7 +208,7 @@ export function businessPerDay(w: World, id: number): number {
   if (!b.owner || b.burned) return 0;
   const fam = w.s.families[b.owner];
   const mgr = b.manager ? 1 + b.manager.skill * 0.08 : fam?.human ? 1 : 1.15;
-  return Math.round((def.income * (b.size === 6 ? 1.6 : 1)) * mgr);
+  return Math.round((def.income * (b.size === 6 ? 1.6 : 1)) * mgr * (b.how === 'buy' ? BOUGHT_INCOME : 1));
 }
 
 /**

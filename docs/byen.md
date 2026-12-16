@@ -101,3 +101,15 @@ Kapittel 7 (drepe Victor Kessler) feiler også i den gamle versjonen med startve
   - Alle 508 bygningskort i kapittel 7 er sjekket ved tre skjermstørrelser: ingen knapperad klippes.
 - **Portrettstripe:** En svak pil (›) ytterst til høyre vises når flere folk eller biler er utenfor skjermen. Den skjules når siste bil er synlig. Trykk på pila ruller videre.
 - **Meldingen fra onkel Tommaso** skjules på telefon når et bygningskort er åpent, og på de smaleste skjermene når spillet er pauset. Ellers ble den klemt eller dekket. Meldingen står fortsatt i loggen hans.
+
+## Kjøpte butikker
+
+En butikk du kjøper (`b.how === 'buy'`), gir varige fordeler så lenge du eier den. Konstantene står øverst i `sim/world.ts`:
+
+| Fordel | Verdi |
+|---|---|
+| Inntekt | +25 % (`BOUGHT_INCOME`), også for racketen bak fronten |
+| Rykte hver morgen | +0,5 per kjøpte butikk, høyst +4 om dagen (`BOUGHT_REP`) |
+| Lojal eier | Rivaler bruker 1/0,6 så lang tid på Extort eller Muscle in (`BOUGHT_RESIST`) |
+
+Tar en rival butikken, forsvinner fordelene, fordi `how` da blir `takeover` eller `extort`. Kjøpsknappen viser «no heat · +rep · +25% $». Bygningskortet viser «bought: loyal owner», og inntekten per dag i kortet, i Businesses og i rapporten tar med tillegget. «How to play» forklarer forskjellen på de tre måtene å ta en butikk på.

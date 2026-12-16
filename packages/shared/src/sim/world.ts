@@ -65,6 +65,13 @@ const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 /** How long a dropped gun lies in the street before someone else walks off with it. */
 export const DROP_LIFE = HOUR * 6;
 
+/** A bought business earns this much more than one taken by force or by threats. */
+export const BOUGHT_INCOME = 1.25;
+/** Rivals extort or muscle in on a bought business this much slower: its owner is on your side. */
+export const BOUGHT_RESIST = 0.6;
+/** Goodwill each bought business adds every morning (at most +4 a day together). */
+export const BOUGHT_REP = 0.5;
+
 export class World {
   s: WorldState;
   map: MapData;
@@ -427,6 +434,7 @@ export class World {
         if (b.racket === 'still' && (h === 21 || h === 0 || h === 3)) b.stock = Math.min(24, b.stock + 1);
         inc += (r.income / 8) * mult * mgr;
       }
+      if (b.how === 'buy') inc *= BOUGHT_INCOME; // paid-for shops: the owner keeps honest books and works for you
       if (inc > 0) { fam.money += inc; earned[fam.id] = (earned[fam.id] ?? 0) + inc; this.book(fam.id, 'income', inc, b.name); }
     }
     for (const fid of Object.keys(earned)) {
@@ -458,7 +466,9 @@ export class World {
       const clean = owned.filter((b) => !b.racket && BTYPES[b.type].business && b.type !== 'hq').length;
       const pierClean = owned.some((b) => b.type === 'amusement' && !b.racket) ? 4 : 0;
       const pierDirty = owned.some((b) => b.type === 'amusement' && b.racket) ? -2 : 0;
-      this.repChange(f.id, Math.min(6, clean * 0.5) + pierClean + pierDirty - owned.filter((b) => b.racket).length * 0.3 - f.rep * 0.03);
+      // shops bought honestly speak well of the family in the barbershops and church halls
+      const bought = owned.filter((b) => b.how === 'buy' && BTYPES[b.type].business && b.type !== 'hq').length;
+      this.repChange(f.id, Math.min(6, clean * 0.5) + Math.min(4, bought * BOUGHT_REP) + pierClean + pierDirty - owned.filter((b) => b.racket).length * 0.3 - f.rep * 0.03);
       if (f.human && f.rep >= 40 && this.rng.chance(0.4)) {
         f.reveal = Math.max(f.reveal, s.time + HOUR * 4);
         this.toast(f.id, 'A grateful shopkeeper whispers where the rival crews are this morning. They are on your map for a few hours.');
@@ -1003,7 +1013,8 @@ export class World {
       case 'extort': case 'takeover': {
         const defenders = this.defenders(b);
         if (defenders.length) { u.task = null; return; } // fight continues via combat
-        const rate = (act === 'extort' ? (3 + u.stats.charm * 2.3) * (1 + Math.max(-60, Math.min(100, f.rep)) / 200) : (2.5 + u.stats.muscle * 1.7) * (b.type === 'hq' ? 0.3 : 1));
+        const rate = (act === 'extort' ? (3 + u.stats.charm * 2.3) * (1 + Math.max(-60, Math.min(100, f.rep)) / 200) : (2.5 + u.stats.muscle * 1.7) * (b.type === 'hq' ? 0.3 : 1))
+          * (b.owner && b.owner !== u.fam && b.how === 'buy' ? BOUGHT_RESIST : 1); // a loyal owner with the deeds in a drawer stalls the new men
         b.prog[u.fam] = (b.prog[u.fam] ?? 0) + rate * DT * (f.human ? 1 : 0.7);
         u.task = { k: act, t: b.prog[u.fam], total: 100, b: b.id };
         this.s.flags['work:' + b.id + ':' + u.fam] = s.time;

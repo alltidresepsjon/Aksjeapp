@@ -54,6 +54,43 @@ describe('chapter 1', () => {
     run(w, 40);
     expect(shop.owner).toBe('P');
   });
+  it('a bought shop earns 25% more, wins goodwill every morning and is slower for rivals to take', () => {
+    const { w } = make();
+    const nico = w.s.units.find((u) => u.hero)!;
+    const shops = w.s.buildings.filter((b) => !b.owner && b.type === 'grocer');
+    const [bought, taken] = shops;
+    expect(w.command('P', { c: 'act', units: [nico.id], b: bought.id, act: 'buy' })).toBeNull();
+    run(w, 40);
+    expect(bought.owner).toBe('P');
+    expect(bought.how).toBe('buy');
+    // same type, one bought and one taken: the bought one pays a quarter more an hour
+    taken.owner = 'P'; taken.how = 'extort'; taken.manager = null; bought.manager = null;
+    const paid: Record<string, number> = {};
+    const book = w.book.bind(w);
+    w.book = (f, k, amount, what) => { if (k === 'income') paid[what ?? ''] = (paid[what ?? ''] ?? 0) + amount; book(f, k, amount, what); };
+    w.onHour(10);
+    expect(paid[bought.name] / paid[taken.name]).toBeCloseTo(1.25, 5);
+    // morning goodwill: the same family with and without bought shops
+    const f = w.s.families.P;
+    f.rep = 0; w.morning(); const withBought = f.rep;
+    bought.how = 'extort';
+    f.rep = 0; w.morning(); const without = f.rep;
+    expect(withBought - without).toBeCloseTo(0.5, 5);
+    bought.how = 'buy';
+    // a Doyle muscle-in on the bought shop goes slower than on the taken one
+    const d = w.s.units.find((u) => u.fam === 'D' && u.loc !== 'dead')!;
+    const progress = (b: typeof bought) => {
+      b.prog = {};
+      for (const x of w.s.units) if (x.fam === 'P' && x.loc !== 'dead') { x.loc = 'street'; x.x = 1; x.y = 1; }
+      d.x = b.door.x; d.y = b.door.y; d.loc = 'street';
+      d.order = { k: 'goto', b: b.id, act: 'takeover' } as never;
+      w.doAct(d, b, 'takeover');
+      return b.prog.D ?? 0;
+    };
+    const pb = progress(bought), pt = progress(taken);
+    expect(pt).toBeGreaterThan(0);
+    expect(pb / pt).toBeCloseTo(0.6, 5);
+  });
   it('combat kills people and builds heat', () => {
     const { w } = make();
     const lou = w.s.units.find((u) => u.name === 'Lou Brennan')!;
