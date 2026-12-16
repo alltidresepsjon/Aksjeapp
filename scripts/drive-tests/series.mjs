@@ -43,11 +43,13 @@ const setup = await p.evaluate(() => {
     w.command(P, { c: 'drive', v: truck.id, x: c.x + d.x * 10, y: c.y + d.y * 10 });
   }
   if (park) { const q = shop.door; park.x = q.x + 1.6; park.y = q.y; park.path = []; park.route = null; park.spd = 0; for (const id of [...park.seats]) w.unboard(w.unit(id)); }
-  window.__drv = { crew: [nico.id, ...mates.map((m) => m.id)], shop: shop.id, newOrder: !!w.drivePlan };
-  const err = w.command(P, { c: 'drive', v: sedan.id, x: shop.door.x, y: shop.door.y });
+  window.__drv = { crew: [nico.id, ...mates.map((m) => m.id)], shop: shop.id, newOrder: !!w.driveTo };
+  // new build: one order for the whole trip (drive, park, get out, extort); old build: drive, then get out on arrival
+  let err = w.driveTo ? w.command(P, { c: 'act', units: window.__drv.crew, b: shop.id, act: 'extort' }) : 'old';
+  if (err) { window.__drv.newOrder = false; err = w.command(P, { c: 'drive', v: sedan.id, x: shop.door.x, y: shop.door.y }); }
   const mx = (start.x + shop.door.x) / 2, my = (start.y + shop.door.y) / 2;
   g.renderer.centerOnTile(mx, my); g.renderer.setCamera(g.renderer.camX, g.renderer.camY, 1.25); g.renderer.centerOnTile(mx, my);
-  g.sel.clear(); g.selVehicle = sedan.id; window.__cam = { x: mx, y: my };
+  g.sel.clear(); g.selVehicle = sedan.id; window.__sedan = sedan.id; window.__cam = { x: mx, y: my };
   return { sedan: sedan.id, shop: shop.name, start, door: shop.door, err };
 });
 console.log(JSON.stringify(setup));
@@ -55,7 +57,7 @@ await p.addStyleTag({ content: '#paused{display:none!important}' });
 const n = +frames;
 const log = [];
 for (let i = 0; i < n; i++) {
-  await p.evaluate(() => { const r = window.bg.game.renderer; r.zoom = 1.1; r.centerOnTile(window.__cam.x, window.__cam.y); });
+  await p.evaluate(([follow]) => { const r = window.bg.game.renderer; const v = window.bg.world.s.vehicles.find((x) => x.id === window.__sedan); r.zoom = follow ? 1.5 : 1.1; if (follow) r.centerOnTile(v.x, v.y); else r.centerOnTile(window.__cam.x, window.__cam.y); }, [process.env.FOLLOW === '1']);
   await p.waitForTimeout(160);
   await p.screenshot({ path: `${out}/${String(i).padStart(3, '0')}.png` });
   const st = await p.evaluate(([id]) => { const w = window.bg.world; const v = w.s.vehicles.find((x) => x.id === id); for (let k = 0; k < 3; k++) w.tick(); const D = window.__drv; if (!D.newOrder && !D.out && !v.path.length && v.seats.length && w.s.tick > 20) { D.out = 1; w.command('P', { c: 'exit', v: id }); w.command('P', { c: 'act', units: D.crew, b: D.shop, act: 'extort' }); } return { t: w.s.tick, x: +v.x.toFixed(2), y: +v.y.toFixed(2), spd: +(v.spd ?? 0).toFixed(2), face: v.face, hd: v.hd, seats: v.seats.length }; }, [setup.sedan]);

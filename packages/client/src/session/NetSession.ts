@@ -88,6 +88,7 @@ export class NetSession implements Session {
     if (Math.hypot(b.x - a.x, b.y - a.y) > 3) return b;
     return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
   }
+  lerpCar(id: number, x: number, y: number, h: number) { return { ...this.lerpPos(id, x, y), h }; }
   command(cmd: Command): string | null { this.net.send({ t: 'cmd', cmd }); return null; }
   setSpeed(n: number) { this.net.send({ t: 'speed', speed: n }); }
   togglePause() { this.net.send({ t: 'vote', kind: 'pause' }); }

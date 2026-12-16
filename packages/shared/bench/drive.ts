@@ -101,6 +101,7 @@ function run(t: Trip) {
     if (process.env.DBG && t.traffic && i % 5 === 0) console.log(i, v.x.toFixed(2), v.y.toFixed(2), spd.toFixed(2), v.drv?.why, v.drv?.w?.toFixed(1), v.path.length, others.map((o) => `${o.id}:rr${o.drv?.rr}w${o.drv?.w?.toFixed(0)}p${o.path.length}:${o.x.toFixed(1)},${o.y.toFixed(1)},${(o.spd ?? 0).toFixed(1)},${o.drv?.why ?? ''}`).join(' '));
     if (arrivedAt >= 0 && i > arrivedAt + 30) break;
   }
+  if (arrivedAt < 0 && process.env.DBG2) console.log("STUCK", v.x.toFixed(2), v.y.toFixed(2), v.drv?.why, v.drv?.w.toFixed(1), JSON.stringify(v.path), JSON.stringify(v.park), others.map((o) => `${o.model} ${o.x.toFixed(1)},${o.y.toFixed(1)} ${o.drv?.why ?? ""} ${o.path.length}`));
   return {
     name: t.name, model: t.model, topSpeed: VEHICLES[t.model].speed,
     travelTime: arrivedAt < 0 ? null : +(arrivedAt * DT).toFixed(1),

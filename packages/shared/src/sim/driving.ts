@@ -12,7 +12,7 @@ import type { World } from './world';
 
 const D = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 /** How far the kerb spot sits from the lane line, towards the kerb. */
-export const KERB = 0.14;
+export const KERB = 0.1;
 /** A car parked for a building may stop this far along the street from its door (the rest is a walk). */
 export const PARK_REACH = 3.2;
 
@@ -43,7 +43,7 @@ function bodyOnStreet(w: World, c: Pt, h: number, sp: CarSpec, clear: number): b
   const ends = [-1, 1].map((k) => ({ x: c.x + ax * k * (sp.len / 2 + clear), y: c.y + ay * k * (sp.len / 2 + clear) }));
   for (const q of [...corners(c, h, sp, -0.01), ...ends]) {
     const tx = Math.floor(q.x), ty = Math.floor(q.y);
-    if (tx < 0 || ty < 0 || tx >= map.w || ty >= map.h || map.tiles[ty * map.w + tx] !== TILE_ROAD) return false;
+    if (tx < 0 || ty < 0 || tx >= map.w || ty >= map.h || map.tiles[ty * map.w + tx] !== TILE_ROAD || !w.pf.tileOpen(tx, ty)) return false;
     if (w.pf.junction(tx, ty)) return false;
   }
   return true;
@@ -104,10 +104,10 @@ export function kerbSpot(w: World, v: Vehicle, route: Pt[], goal: Pt, reach: num
 }
 
 /** Route points for a drive that ends at spot (centre, heading): the lane route, then a gentle pull-in to the kerb. */
-function routeTo(w: World, v: Vehicle, stop: Pt, kerb: boolean, ahead: number): Pt[] {
+function routeTo(w: World, v: Vehicle, stop: Pt, kerb: boolean, ahead: number, avoid?: Set<number>): Pt[] {
   const h = v.hd ?? faceAngle(v.face);
   const r = rearPose(v);
-  const pts = w.pf.findRoad(bodyCentre(r, specOf(v)), stop, angleFace(h), ahead);
+  const pts = w.pf.findRoad(bodyCentre(r, specOf(v)), stop, angleFace(h), ahead, avoid);
   if (!pts.length) return pts;
   if (kerb && pts.length) {
     // the stop sits a little off the lane line: run along the lane, then ease across over the last stretch
@@ -117,11 +117,15 @@ function routeTo(w: World, v: Vehicle, stop: Pt, kerb: boolean, ahead: number): 
     const lanePt = { x: end.x, y: end.y };
     const ux = (end.x - before.x) / (L || 1), uy = (end.y - before.y) / (L || 1);
     // the lane line point level with the stop
-    const along = { x: stop.x - ux * 1.4, y: stop.y - uy * 1.4 };
+    // ease across over 2 tiles, then the last stretch straight along the kerb so the car stands parallel to it
+    const along = { x: stop.x - ux * 3, y: stop.y - uy * 3 };
     const proj = Math.abs(ux) > Math.abs(uy) ? { x: along.x, y: lanePt.y } : { x: lanePt.x, y: along.y };
     const back = (proj.x - before.x) * ux + (proj.y - before.y) * uy;
     pts.pop();
-    if (back > 0.4) pts.push(proj);
+    if (back > 0.4) {
+      pts.push(proj);
+      pts.push({ x: stop.x - ux * 1, y: stop.y - uy * 1 });
+    }
     pts.push({ x: stop.x, y: stop.y });
   }
   return pts;
@@ -131,11 +135,11 @@ function routeTo(w: World, v: Vehicle, stop: Pt, kerb: boolean, ahead: number): 
  * Sends a car somewhere. For a building it finds a free kerb spot near the door and reserves it. Returns an error
  * text when there is no road there.
  */
-export function planDrive(w: World, v: Vehicle, goal: Pt, b?: number): string | null {
+export function planDrive(w: World, v: Vehicle, goal: Pt, b?: number, avoid?: Set<number>): string | null {
   const sp = specOf(v);
   // in the middle of a bend or a crossing: finish it first, then take the new way
   const tr = w.tracks.get(v.id);
-  if (tr && v.drv && moving(v) && v.path.length) {
+  if (tr && v.drv && moving(v) && v.path.length && !avoid) {
     const s = v.drv.s;
     const inBend = tr.bends.some((x) => s > x.s0 - 0.05 && s < x.s1);
     const inZone = tr.zones.some((z) => s >= z.sIn && s <= z.sOut);
@@ -148,9 +152,9 @@ export function planDrive(w: World, v: Vehicle, goal: Pt, b?: number): string | 
   // a first route to see which lane the drive ends in
   const h = v.hd ?? faceAngle(v.face);
   const from = bodyCentre(rearPose(v), sp);
-  let pts = w.pf.findRoad(from, goal, angleFace(h), ahead);
+  let pts = w.pf.findRoad(from, goal, angleFace(h), ahead, avoid);
   // a standing car that has no way on ahead (a wall, the water, the map edge) turns where it stands, as a three-point turn
-  if (!pts.length && !moving(v)) {
+  if (!pts.length && !moving(v) && !avoid) {
     pts = w.pf.findRoad(from, goal);
     if (pts.length) {
       const f = pts[0];
@@ -170,7 +174,7 @@ export function planDrive(w: World, v: Vehicle, goal: Pt, b?: number): string | 
     return null;
   }
   if (spot) {
-    const r = routeTo(w, v, spot.c, spot.kerb, ahead);
+    const r = routeTo(w, v, spot.c, spot.kerb, ahead, avoid);
     if (r.length) pts = r;
     v.park = { x: spot.c.x, y: spot.c.y, h: spot.h };
   } else delete v.park;
@@ -359,6 +363,9 @@ function step(w: World, a: Act, bk: Map<number, Vehicle[]>) {
     return;
   }
   let vT = a.vmax;
+  // the deceleration each braking curve needs from here (so the car brakes on the curve, not behind it)
+  let aNeed = Infinity;
+  const need = (vTo: number, dist: number) => { if (vNow > vTo) aNeed = Math.min(aNeed, (vTo * vTo - vNow * vNow) / (2 * Math.max(0.05, dist))); };
   let hard = tr.len - d.s;
   let why = '';
   // bends ahead: slow before them, not in them
@@ -369,11 +376,13 @@ function step(w: World, a: Act, bk: Map<number, Vehicle[]>) {
     const vc = Math.sqrt(a.sp.aSide * bd.r);
     const lim = bd.s0 <= d.s ? vc : Math.sqrt(vc * vc + 2 * a.b * (bd.s0 - d.s));
     if (lim < vT) vT = lim;
+    if (bd.s0 > d.s) need(vc, bd.s0 - d.s);
   }
   // the stop
   const toEnd = tr.len - d.s;
   const vStop = Math.sqrt(2 * a.b * Math.max(0, toEnd));
   if (vStop < vT) { vT = vStop; why = 'stop'; }
+  need(0, toEnd);
   d.bp = Math.max(0, tr.len - (vNow * vNow) / (2 * a.b));
   // a crossing it may not enter yet
   if (a.next && d.jx !== a.next.key) {
@@ -389,15 +398,18 @@ function step(w: World, a: Act, bk: Map<number, Vehicle[]>) {
     const o = ld.o;
     const rel = Math.cos((o.hd ?? faceAngle(o.face)) - (v.hd ?? 0));
     const vl = Math.max(0, (o.spd ?? 0) * rel);
-    const s0 = sp.len * GAP;
+    // behind a parked car it leaves room to steer out round it
+    const s0 = parked(o) ? 1.2 : sp.len * GAP;
     const g = Math.max(0, ld.gap - s0);
     const vs = -a.b * HEADWAY + Math.sqrt(a.b * a.b * HEADWAY * HEADWAY + vl * vl + 2 * a.b * g);
-    if (vs < vT) { vT = vs; why = parked(o) ? 'parked car' : 'car ahead'; }
+    if (vs < vT) { vT = vs; why = parked(o) ? 'parked car' : 'car ahead'; if ((globalThis as any).DDBG) console.log('LEAD', v.id, '->', o.id, ld.gap.toFixed(2), o.x.toFixed(2), o.y.toFixed(2), (o.hd ?? 0).toFixed(2)); }
     hard = Math.min(hard, Math.max(0, ld.gap - s0 * 0.5));
   }
   // acceleration: gentle changes unless it has to brake hard
   const aMax = a.a0 * Math.max(0.15, 1 - (vNow / VEHICLES[v.model].speed) ** 2);
   let aDes = (vT - vNow) / 0.3;
+  // only once a curve binds (close to the planned braking): earlier the car may still speed up
+  if (aNeed < -0.75 * a.b && aNeed > -2.2 * a.b) aDes = Math.min(aDes, aNeed);
   aDes = Math.max(-2.2 * a.b, Math.min(aMax, aDes));
   const J = 3 * a.a0;
   const urgent = (vNow * vNow) / (2 * a.b) > hard * 0.9 || aDes < -a.b * 1.05;
@@ -420,7 +432,7 @@ function step(w: World, a: Act, bk: Map<number, Vehicle[]>) {
   // a crossing that stays blocked: another way (one car at a time)
   // (a car parked just past the crossing will not move: look for another way sooner)
   if (((d.w > 12 && (why === 'way out blocked' || why === 'crossing')) || (d.w > 4 && why === 'way out parked')) && (s.tick + v.id) % 20 === 0) {
-    if ((d.rr ?? 0) < 3) reroute(w, v, tr); else stopShort(w, v, bodyCentre(poseAt(tr, tr.len), sp));
+    if ((d.rr ?? 0) < 5) reroute(w, v, tr); else stopShort(w, v, bodyCentre(poseAt(tr, tr.len), sp));
   }
 }
 
@@ -473,35 +485,42 @@ function unblock(w: World, v: Vehicle, tr: Track, o: Vehicle) {
   const lx = Math.sin(h), ly = -Math.cos(h);
   const P = (k: number, lane: number) => ({ x: v.x + ax * k + lx * lane, y: v.y + ay * k + ly * lane });
   let span: number;
-  if (endA > clearOf + 1.6 && Math.abs(endLat) < 0.3) {
-    span = clearOf + 1.5;
+  // a crossing right after the row: stay on the other side through it and pull back in beyond it
+  // (the crossing itself is taken like any other: the car asks for it at the stop line)
+  let back = clearOf;
+  for (let k = 0; k <= clearOf + 1.6; k += 0.25) {
+    const c = P(k, 1);
+    if (w.pf.junction(Math.floor(c.x), Math.floor(c.y))) { let e = k; while (w.pf.junction(Math.floor(P(e, 1).x), Math.floor(P(e, 1).y)) && e < k + 4) e += 0.25; back = Math.max(back, e + 0.3); break; }
+  }
+  if (endA > back + 1.6 && Math.abs(endLat) < 0.3) {
+    span = back + 1.5;
     const idx = v.path.findIndex((q) => along(q) > span + 0.2);
-    pts = [P(0.5, 0), P(1.9, 1), P(clearOf, 1), P(span, 0), ...(idx >= 0 ? v.path.slice(idx) : [end])];
-  } else if (endA > clearOf - 0.2 && Math.abs(endLat) < 0.3) {
+    pts = [P(0.5, 0), P(1.9, 1), P(back, 1), P(span, 0), ...(idx >= 0 ? v.path.slice(idx) : [end])];
+  } else if (endA > far + sp.len / 2 + sp.len * GAP && Math.abs(endLat) < 0.3) {
     // the stop is just past the row: pull in to it
     span = endA;
     pts = [P(0.5, 0), P(1.9, 1), P(Math.max(2, endA - 1.5), 1), end];
   } else {
     // the stop is behind the parked cars: find another spot
     const g = v.dest !== undefined ? w.s.buildings[v.dest]?.door : v.goal;
-    if (g && (d.rr ?? 0) < 3) { d.rr = (d.rr ?? 0) + 1; planDrive(w, v, g, v.dest); return; }
+    if (g && (d.rr ?? 0) < 5) { d.rr = (d.rr ?? 0) + 1; planDrive(w, v, g, v.dest); return; }
     stopShort(w, v, end);
     return;
   }
   // the pass must be straight and clear of crossings, the other lane road and empty
   // (the rear may still be leaving a crossing: it is out before the car swings across)
-  const geomOk = !tr.bends.some((b) => b.s0 < d.s + span && b.s1 > d.s + 0.5) && !tr.zones.some((z) => z.sIn < d.s + span && z.sOut > d.s + 0.5);
+  const geomOk = !tr.bends.some((b) => b.r < 3 && b.s0 < d.s + span && b.s1 > d.s + 0.5);
   let laneOk = geomOk;
   let traffic = false;
   if (geomOk) for (let k = 0; k <= span + 6 && laneOk; k += 0.5) {
     const c = P(k, 1);
     const tx = Math.floor(c.x), ty = Math.floor(c.y);
-    if (k <= span && (w.map.tiles[ty * w.map.w + tx] !== TILE_ROAD || w.pf.junction(tx, ty))) { laneOk = false; break; }
+    if (k <= span && (w.map.tiles[ty * w.map.w + tx] !== TILE_ROAD || !w.pf.tileOpen(tx, ty))) { laneOk = false; break; }
     for (const x of w.s.vehicles) if (x !== v && !x.dead && !parked(x) && overlap(c, h, sp, { x: x.x, y: x.y }, x.hd ?? faceAngle(x.face), specOf(x), 0.1)) { laneOk = false; traffic = true; break; }
   }
   if (laneOk && pts) { v.path = pts; return; }
   if (traffic) return; // wait for the other lane to clear
-  if ((d.rr ?? 0) < 2) { d.rr = (d.rr ?? 0) + 1; reroute(w, v, tr, o); return; }
+  if ((d.rr ?? 0) < 5) { d.rr = (d.rr ?? 0) + 1; reroute(w, v, tr, o); return; }
   stopShort(w, v, end);
 }
 
@@ -524,7 +543,10 @@ function stopShort(w: World, v: Vehicle, goal: Pt) {
   const spot = kerbSpot(w, v, [ahead], { x: v.x, y: v.y }, 3);
   if (!spot) {
     // nothing at all: the goal cannot be reached for now. Give up the drive where it stands (never in a crossing)
-    if (bodyOnStreet(w, { x: v.x, y: v.y }, h, sp, 0)) {
+    // (after a long wait it stops even with its tail in a crossing: better than standing there for ever)
+    const ct = { x: Math.floor(v.x), y: Math.floor(v.y) };
+    const square = Math.abs(Math.sin(2 * h)) < 0.05;
+    if (bodyOnStreet(w, { x: v.x, y: v.y }, h, sp, 0) || ((v.drv?.w ?? 0) > 15 && square && !w.pf.junction(ct.x, ct.y))) {
       w.toast(v.fam, `${v.name}: cannot get through, the road is blocked.`, v);
       v.dest = undefined;
       arrive(w, v);
@@ -552,10 +574,11 @@ function reroute(w: World, v: Vehicle, tr: Track, o?: Vehicle) {
       for (const q of pts) avoid.add(Math.floor(q.y) * w.map.w + Math.floor(q.x));
     }
   }
-  const sp = specOf(v);
   const rr = v.drv?.rr ?? 0;
-  const pts = w.pf.findRoad(bodyCentre(rearPose(v), sp), goal, angleFace(v.hd ?? 0), sp.rc + 0.3, avoid);
-  if (pts.length) { v.path = pts; v.drv!.rr = rr + 1; return; }
+  // the same goal another way: a fresh kerb spot on whichever street that way ends in
+  const before = v.path;
+  const dest = v.dest;
+  if (!planDrive(w, v, v.goal ?? goal, dest, avoid) && v.path !== before && v.path.length) { v.drv!.rr = rr + 1; return; }
   // no other road: if the goal is close, this is near enough
   stopShort(w, v, goal);
 }

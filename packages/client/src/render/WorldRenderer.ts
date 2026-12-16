@@ -32,6 +32,20 @@ const PROP_H: Partial<Record<PropKind, number>> = { hydrant: 12, mailbox: 18, tr
 const CAR_W = 72;
 /** Walk cycle: the step frames between the standing frame, one step per STRIDE pixels walked, so feet don't slide. */
 const WALK = [1, 0, 2, 0];
+/** Hysteresis in radians (3°) before a car swaps to the neighbouring view. */
+const VIEW_HYST = (3 * Math.PI) / 180;
+/**
+ * Which of the eight drawn car views (0 = +x, 1 = +x+y, 2 = +y, … in map space) is nearest to a world heading.
+ * The previous view is kept until the heading is a few degrees past the halfway line, so a car driving
+ * along the boundary never flickers between two pictures.
+ */
+export function carView(h: number, prev?: number): number {
+  const step = Math.PI / 4;
+  const k = ((Math.round(h / step) % 8) + 8) % 8;
+  if (prev === undefined || prev === k) return k;
+  const off = Math.abs(Math.atan2(Math.sin(h - prev * step), Math.cos(h - prev * step)));
+  return off < step / 2 + VIEW_HYST ? prev : k;
+}
 const STRIDE = 5;
 /** Picks the walk frame from the distance walked since the sprite was made. */
 function walkFrame(us: USprite, x: number, y: number, walking: boolean): number {
@@ -77,7 +91,7 @@ class CarBody {
   set visible(v: boolean) { this.L.visible = v; this.R.visible = v; }
   destroy() { this.L.destroy(); this.R.destroy(); }
 }
-interface VSprite { root: Container; body: CarBody; key: string; frames: CarFrame[]; head: Sprite; seen: number; color?: number; shadow?: Graphics; sFace?: number; odo?: number; lx?: number; ly?: number; h?: number }
+interface VSprite { root: Container; body: CarBody; key: string; frames: CarFrame[]; head: Sprite; seen: number; color?: number; shadow?: Graphics; sFace?: number; sH?: number; k?: number; odo?: number; lx?: number; ly?: number; h?: number }
 
 const CIV_COATS = [0x6a5a4a, 0x4a5a6a, 0x7a6a50, 0x5a4a5a, 0x3a4a3a, 0x8a7a6a, 0x5a5048, 0x6a4038];
 /** Under a closed district's name: when the story gets there. */
@@ -829,23 +843,23 @@ export class WorldRenderer {
       vs.seen = now;
       vs.root.visible = true;
       vs.body.visible = true;
-      const p = this.sess.lerpPos(v.id, v.x, v.y);
+      const hd0 = v.hd ?? (v.face < 0 ? 0 : v.face) * Math.PI / 2;
+      const p = this.sess.lerpCar(v.id, v.x, v.y, hd0);
       const sp = toScreen(p.x, p.y);
       vs.root.position.set(sp.x, sp.y);
       // shadow and headlights lie on the road, under anyone standing next to the car
       vs.root.zIndex = p.x + p.y - 1;
-      // turn smoothly: the shown heading swings towards the car's real one through the in-between views
-      const goal = v.face * 2;
-      if (vs.h === undefined) vs.h = goal;
-      const diff = ((goal - vs.h + 12) % 8) - 4;
-      vs.h = (vs.h + Math.sign(diff) * Math.min(Math.abs(diff), dt * 11) + 8) % 8;
-      const k = Math.round(vs.h) % 8;
+      // the picture is the nearest of the eight drawn views to the car's real heading in the world;
+      // a few degrees of hysteresis keep it from flickering between two views on the boundary
+      const k = carView(p.h, vs.k);
+      vs.k = k;
       const fr = vs.frames[k] ?? vs.frames[0];
-      // a footprint shadow on the road along the car's heading, so it sits on the street instead of floating
-      if (vs.shadow && vs.sFace !== v.face) {
-        vs.sFace = v.face;
-        const along = v.face % 2 === 0 ? [0.95, 0] : [0, 0.95], side = v.face % 2 === 0 ? [0, 0.42] : [0.42, 0];
-        const c = (a: number, b: number) => toScreen(along[0] * a + side[0] * b, along[1] * a + side[1] * b);
+      // a footprint shadow on the road along the body's actual heading (redrawn only when it turns)
+      const hq = Math.round(p.h * 40) / 40;
+      if (vs.shadow && vs.sH !== hq) {
+        vs.sH = hq;
+        const ca = Math.cos(hq), sa = Math.sin(hq);
+        const c = (a: number, b: number) => toScreen(ca * a * 0.95 - sa * b * 0.42, sa * a * 0.95 + ca * b * 0.42);
         const pts = [c(1, 1), c(1, -1), c(-1, -1), c(-1, 1)];
         vs.shadow.clear().poly(pts.flatMap((q) => [q.x, q.y + 2])).fill({ color: 0x000000, alpha: 0.32 });
       }
@@ -857,11 +871,11 @@ export class WorldRenderer {
       vs.body.show(fr, k, sp.x, sp.y + lift, p.x + p.y + 0.001, this.carTint(fr, vs.color ?? color, ambient));
       vs.head.alpha = nf * 0.6;
       vs.head.visible = nf > 0.1;
-      const dirv = [toScreen(1, 0), toScreen(0, 1), toScreen(-1, 0), toScreen(0, -1)][v.face];
+      const dirv = toScreen(Math.cos(p.h), Math.sin(p.h));
       vs.head.rotation = Math.atan2(dirv.y, dirv.x);
       // exhaust puffs while driving
       if (v.path.length && Math.random() < dt * 14) {
-        const back = [[-1, 0], [0, -1], [1, 0], [0, 1]][v.face];
+        const back = [-Math.cos(p.h), -Math.sin(p.h)];
         const q = toScreen(p.x + back[0] * 0.75, p.y + back[1] * 0.75);
         this.sparks.push({ x: q.x, y: q.y - 6, vx: (Math.random() - 0.5) * 10, vy: -12 - Math.random() * 10, life: 0.9, max: 0.9, color: 0x9a9a98, size: 2.5 + Math.random() * 2.5, grav: -6 });
       }
@@ -931,7 +945,7 @@ export class WorldRenderer {
 
   private syncAmbient(dt: number, view: ViewState, ambient: number, seen: (x: number, y: number) => boolean) {
     // city traffic yields to every gang car (moving: false means it never claims right of way)
-    const gangCars = view.vehicles.filter((v) => !v.dead).map((v) => ({ id: v.id, x: v.x, y: v.y, face: v.face, moving: false }));
+    const gangCars = view.vehicles.filter((v) => !v.dead).map((v) => ({ id: v.id, x: v.x, y: v.y, face: v.face, moving: false, h: v.hd }));
     this.ambient.setFocus(toWorld(this.camX, this.camY), view.open ?? -1);
     this.ambient.update(dt, view.hour, gangCars);
     for (const w of this.ambient.walkers) {
@@ -970,17 +984,15 @@ export class WorldRenderer {
       if (!s.root.visible) { if (w.car) (s as VSprite).body.visible = false; continue; }
       if (w.car) {
         const vs = s as VSprite;
-        const goal = w.dir * 2;
-        if (vs.h === undefined) vs.h = goal;
-        const diff = ((goal - vs.h + 12) % 8) - 4;
-        vs.h = (vs.h + Math.sign(diff) * Math.min(Math.abs(diff), dt * 11) + 8) % 8;
-        const k = Math.round(vs.h) % 8;
+        const k = carView(w.h ?? w.dir * Math.PI / 2, vs.k);
+        vs.k = k;
         const fr = vs.frames[k] ?? vs.frames[0];
         vs.body.show(fr, k, sp.x, sp.y, w.x + w.y, this.carTint(fr, vs.color ?? 0x2a2a2a, ambient));
         vs.body.visible = s.root.visible;
         const nf = nightFactor(view.hour);
         vs.head.alpha = nf * 0.5; vs.head.visible = nf > 0.1;
-        const dirv = [toScreen(1, 0), toScreen(0, 1), toScreen(-1, 0), toScreen(0, -1)][w.dir];
+        const wh = w.h ?? w.dir * Math.PI / 2;
+        const dirv = toScreen(Math.cos(wh), Math.sin(wh));
         vs.head.rotation = Math.atan2(dirv.y, dirv.x);
       } else {
         const us = s as USprite;

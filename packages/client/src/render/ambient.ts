@@ -1,12 +1,16 @@
 // Cosmetic city life: pedestrians on the sidewalks and traffic on the streets.
 // Purely client-side; they scatter when shots are fired.
 
-import { PathFinder, mustYield, type MapData, type Pt, nightFactor } from '@bg/shared';
+import { CAR_SPEC, PathFinder, angleFace, bodyCentre, buildTrack, poseAt, type MapData, type Pt, type Track, nightFactor } from '@bg/shared';
+
+const CIV = CAR_SPEC.taxi;
 
 /** A car the city traffic must not drive through (the gangs' own cars). */
-export interface CarObstacle { id: number; x: number; y: number; face: number; moving: boolean }
+export interface CarObstacle { id: number; x: number; y: number; face: number; moving: boolean; h?: number }
 
-export interface Walker { id: number; x: number; y: number; path: Pt[]; face: number; look: number; speed: number; wait: number; panic: number; car: boolean; dir: number; moving: boolean }
+export interface Walker { id: number; x: number; y: number; path: Pt[]; face: number; look: number; speed: number; wait: number; panic: number; car: boolean; dir: number; moving: boolean;
+  /** cars: the body's world heading, speed, the track being driven and how far along it */
+  h?: number; v?: number; tr?: Track; s?: number }
 
 /** City life is made within NEAR tiles of the camera and dropped beyond FAR. */
 const NEAR = 20, FAR = 32;
@@ -60,7 +64,65 @@ export class Ambient {
   }
   private spawn(car: boolean): Walker {
     const p = car ? this.laneTarget() : this.randomRoad();
-    return { id: -1 - this.n++, x: p.x, y: p.y, path: [], face: 1, look: Math.floor(Math.random() * 8), speed: car ? 3 + Math.random() * 1.5 : 0.7 + Math.random() * 0.5, wait: Math.random() * 3, panic: 0, car, dir: 0, moving: false };
+    const w: Walker = { id: -1 - this.n++, x: p.x, y: p.y, path: [], face: 1, look: Math.floor(Math.random() * 8), speed: car ? 3 + Math.random() * 1.5 : 0.7 + Math.random() * 0.5, wait: Math.random() * 3, panic: 0, car, dir: 0, moving: false };
+    if (car) {
+      // parked along its lane: lanes on rows run ±x, lanes on columns ±y, keeping to the right
+      const fx = Math.abs(p.y - 1 - Math.round((p.y - 1) / 8) * 8) < 0.6;
+      const right = fx ? p.y > Math.round((p.y - 1) / 8) * 8 + 1 : p.x < Math.round((p.x - 1) / 8) * 8 + 1;
+      w.h = fx ? (right ? 0 : Math.PI) : (right ? -Math.PI / 2 : Math.PI / 2);
+      w.dir = angleFace(w.h); w.v = 0;
+    }
+    return w;
+  }
+  /** A city car sets off from where it stands along a smooth lane track (the same geometry as the gangs' cars). */
+  private plan(w: Walker, t: Pt) {
+    const h = w.h ?? 0;
+    const rear = { x: w.x - Math.cos(h) * CIV.rc, y: w.y - Math.sin(h) * CIV.rc, h };
+    let pts = this.roads.findRoad(rear, t, angleFace(h), (w.v ?? 0) > 0.2 ? 1.2 : 0);
+    if (!pts.length) return;
+    w.path = pts;
+    w.tr = buildTrack(rear, pts, CIV);
+    w.s = 0;
+  }
+  private drive(w: Walker, dt: number, traffic: CarObstacle[]) {
+    const tr = w.tr;
+    if (!tr) { w.path = []; return; }
+    const vmax = w.speed, a = (1.4722 * vmax) / CIV.t90, b = vmax / CIV.tStop;
+    const v0 = w.v ?? 0, s = w.s ?? 0;
+    let lim = Math.min(vmax, Math.sqrt(2 * b * Math.max(0, tr.len - s)));
+    for (const bd of tr.bends) if (bd.s1 > s) {
+      const vb = Math.sqrt(CIV.aSide * bd.r);
+      lim = Math.min(lim, bd.s0 <= s ? vb : Math.sqrt(vb * vb + 2 * b * (bd.s0 - s)));
+    }
+    // keep a gap to anything ahead in roughly this lane (the gangs' cars and other city cars)
+    const h = w.h ?? 0, ch = Math.cos(h), sh = Math.sin(h);
+    for (const o of traffic) {
+      if (o.id === w.id) continue;
+      const dx = o.x - w.x, dy = o.y - w.y;
+      const along = dx * ch + dy * sh, side = Math.abs(-dx * sh + dy * ch);
+      if (along <= 0.2 || along > 4 || side > 0.5) continue;
+      const gap = along - CIV.len - 0.25;
+      lim = Math.min(lim, gap <= 0 ? 0 : Math.sqrt(2 * b * gap));
+    }
+    let v = lim > v0 ? Math.min(lim, v0 + a * dt) : Math.max(lim, v0 - b * 2 * dt);
+    if (v < 0.05 && lim < 0.05) v = 0;
+    w.v = v;
+    if (v === 0) {
+      // stuck behind something: after a while pick somewhere else to go (from where it stands)
+      w.wait -= dt;
+      if (w.wait < -4) { w.path = []; w.tr = undefined; w.wait = 1; }
+      return;
+    }
+    if (w.wait < 0) w.wait = 0;
+    const ns = Math.min(tr.len, s + v * dt);
+    w.s = ns;
+    const p = poseAt(tr, ns);
+    const c = bodyCentre(p, CIV);
+    w.x = c.x; w.y = c.y; w.h = p.h;
+    w.dir = angleFace(p.h);
+    w.face = Math.cos(p.h) - Math.sin(p.h) >= 0 ? 1 : -1;
+    w.moving = true;
+    if (ns >= tr.len - 1e-3) { w.path = []; w.tr = undefined; w.v = 0; }
   }
   scare(x: number, y: number) {
     for (const w of this.walkers) {
@@ -78,30 +140,27 @@ export class Ambient {
   active(w: Walker) { return !this.calm || w.id % 3 === 0; }
   update(dt: number, hour: number, cars: CarObstacle[] = []) {
     const night = nightFactor(hour);
-    const traffic: CarObstacle[] = [...cars, ...this.walkers.filter((w) => w.car).map((w) => ({ id: w.id, x: w.x, y: w.y, face: w.dir, moving: w.path.length > 0 }))];
+    const traffic: CarObstacle[] = [...cars, ...this.walkers.filter((w) => w.car).map((w) => ({ id: w.id, x: w.x, y: w.y, face: w.dir, moving: w.path.length > 0, h: w.h }))];
     for (const w of this.walkers) {
       if (!this.active(w)) continue;
       if (w.panic > 0) w.panic -= dt;
       w.moving = false;
+      // the gangs' cars are real and do not see city traffic: a city car in the way turns off and is gone
+      if (w.car && cars.some((o) => Math.hypot(o.x - w.x, o.y - w.y) < 1.25)) { const f = this.spawn(true); f.id = w.id; Object.assign(w, f); continue; }
       if (!w.path.length) {
         w.wait -= dt;
         if (w.wait > 0) continue;
         // fewer people out at night
         if (!w.car && Math.random() < night * 0.5) { w.wait = 4; continue; }
         const t = w.car ? this.laneTarget() : this.randomRoad();
-        w.path = w.car ? this.roads.findRoad(w, t) : this.pf.find(w, t);
-        w.wait = w.car ? 0.5 : 1 + Math.random() * 6;
+        if (w.car) { this.plan(w, t); w.wait = 0.5; continue; }
+        w.path = this.pf.find(w, t);
+        w.wait = 1 + Math.random() * 6;
         continue;
       }
       if (w.car) {
-        // wait behind other cars; give up on a long jam and pick another destination
-        const blocked = traffic.some((o) => o.id !== w.id && mustYield(w, w.dir, o, o.face, o.moving));
-        if (blocked) {
-          w.wait -= dt;
-          if (w.wait < -4) { w.path = []; w.wait = 1; }
-          continue;
-        }
-        if (w.wait < 0) w.wait = 0;
+        // the gangs' cars are real and do not see city traffic: a city car in the way turns off and is gone
+        this.drive(w, dt, traffic); continue;
       }
       let step = w.speed * (w.panic > 0 ? 2.4 : 1) * dt;
       while (step > 0 && w.path.length) {

@@ -42,11 +42,11 @@ export interface CarSpec {
  * brief: a truck needs more time to get going and to stop, and takes bends slower.
  */
 export const CAR_SPEC: Record<VModel | 'taxi', CarSpec> = {
-  roadster: { len: 1.42, wid: 0.56, rc: 0.4, t90: 1.2, tStop: 0.9, aSide: 6.5, rMin: 0.7 },
-  sedan: { len: 1.5, wid: 0.6, rc: 0.44, t90: 1.6, tStop: 1.1, aSide: 5.6, rMin: 0.8 },
-  taxi: { len: 1.5, wid: 0.6, rc: 0.44, t90: 1.7, tStop: 1.2, aSide: 5.4, rMin: 0.8 },
-  truck: { len: 1.56, wid: 0.64, rc: 0.5, t90: 2.5, tStop: 1.6, aSide: 3.6, rMin: 0.88 },
-  armored: { len: 1.56, wid: 0.62, rc: 0.48, t90: 2.1, tStop: 1.4, aSide: 4.4, rMin: 0.86 },
+  roadster: { len: 1.42, wid: 0.56, rc: 0.4, t90: 1.2, tStop: 0.9, aSide: 9, rMin: 0.7 },
+  sedan: { len: 1.5, wid: 0.6, rc: 0.44, t90: 1.6, tStop: 1.1, aSide: 8, rMin: 0.8 },
+  taxi: { len: 1.5, wid: 0.6, rc: 0.44, t90: 1.7, tStop: 1.2, aSide: 7.6, rMin: 0.8 },
+  truck: { len: 1.56, wid: 0.64, rc: 0.5, t90: 2.5, tStop: 1.6, aSide: 5.2, rMin: 0.88 },
+  armored: { len: 1.56, wid: 0.62, rc: 0.48, t90: 2.1, tStop: 1.4, aSide: 6.2, rMin: 0.86 },
 };
 /** Radius of a left turn (the far lane leaves room for a wide arc). */
 export const LEFT_R = 1.4;
@@ -54,7 +54,7 @@ export const LEFT_R = 1.4;
 export const GAP = 0.15;
 export const HEADWAY = 0.55;
 /** Front of a car waiting for a crossing stays this far from the crossing. */
-export const STOP_LINE = 0.3;
+export const STOP_LINE = 1.0;
 
 /** Unit heading of a face 0..3 (+x, +y, -x, -y) as an angle. */
 export const faceAngle = (f: number) => (((f % 4) + 4) % 4) * (Math.PI / 2);
@@ -92,6 +92,33 @@ export interface Track {
 function addLine(segs: Seg[], a: Pt, b: Pt) {
   const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
   if (len > 1e-6) segs.push({ k: 0, x: a.x, y: a.y, dx: dx / len, dy: dy / len, len });
+}
+
+const leftCache = new Map<CarSpec, { R: number; dx: number }>();
+/**
+ * The rear-axle radius of a left turn across a crossing, and how far inside the exit lane the turn ends (it drifts
+ * back into the lane on the straight after). A left turn swings the front outer corner wide: towards the far kerb
+ * corner and over the exit lane's kerb. Picks the radius (from LEFT_R up) and inset that keep the whole outline on
+ * the road with ~0.05 to spare and the inner side off the near kerb corner. Our streets: one-tile lanes, lane lines
+ * 0.5 off the kerb, a 2×2 crossing.
+ */
+export function leftRadius(spec: CarSpec): { R: number; dx: number } {
+  const c = leftCache.get(spec);
+  if (c) return c;
+  const f = spec.rc + spec.len / 2, hw = spec.wid / 2;
+  let best = { R: Math.max(spec.rMin, LEFT_R), dx: 0 }, bestScore = Infinity;
+  for (let R = Math.max(spec.rMin, LEFT_R); R < 3.2; R += 0.05) {
+    const outer = Math.hypot(R + hw, f);
+    const dx = Math.max(0, outer - R - 0.45);
+    if (dx > 0.5) continue;
+    const far = Math.hypot(R + dx + 0.5, R - 1.5), near = Math.hypot(Math.max(0, R + dx - 1.5), Math.max(0, R - 1.5));
+    if (outer + 0.12 > far || near + 0.05 > R - hw) continue;
+    // a tight turn with a small inset reads best
+    const score = R + dx * 2;
+    if (score < bestScore) { bestScore = score; best = { R, dx }; }
+  }
+  leftCache.set(spec, best);
+  return best;
 }
 
 /**
@@ -132,6 +159,21 @@ export function buildTrack(o: Pose, pts: Pt[], spec: CarSpec, pf?: PathFinder): 
     const cross = ux * wy - uy * wx, dot = ux * wx + uy * wy;
     if (Math.abs(cross) < 1e-6 * Math.hypot(ux, uy) * Math.hypot(wx, wy) && dot > 0) P.splice(i, 1);
   }
+  // a square left turn ends a little inside the exit lane (the front swings wide), then drifts back on the straight
+  for (let i = 1; i < P.length - 1; i++) {
+    const a = P[i - 1], b = P[i], c = P[i + 1];
+    const ux = b.x - a.x, uy = b.y - a.y, wx = c.x - b.x, wy = c.y - b.y;
+    const lu = Math.hypot(ux, uy), lw = Math.hypot(wx, wy);
+    const cr = (ux * wy - uy * wx) / (lu * lw), dt = (ux * wx + uy * wy) / (lu * lw);
+    if (cr > -0.95 || Math.abs(dt) > 0.1 || lw < 2.5) continue;
+    const { dx } = leftRadius(spec);
+    if (dx <= 0) continue;
+    // left of the exit direction (map y points down: right of +x is +y)
+    const nb = { x: b.x + (wy / lw) * dx, y: b.y - (wx / lw) * dx };
+    // square out of the turn on the inset line, then drift back over the rest of the leg
+    P.splice(i, 1, nb, { x: nb.x + (wx / lw) * 1.2, y: nb.y + (wy / lw) * 1.2 });
+    i++;
+  }
   // corner cut-backs: t = r·tan(θ/2); neighbours on one leg share its length
   const n = P.length;
   const t = new Array<number>(n).fill(0), th = new Array<number>(n).fill(0), turnSign = new Array<number>(n).fill(0);
@@ -144,7 +186,12 @@ export function buildTrack(o: Pose, pts: Pt[], spec: CarSpec, pf?: PathFinder): 
     th[i] = Math.abs(d); turnSign[i] = Math.sign(d);
     if (th[i] < 1e-4) continue;
     // a right turn (clockwise on the map: +x to +y is d > 0) hugs the kerb; a left one can swing wide
-    const r = d > 0 ? Math.max(spec.rMin, 0.8) : Math.max(spec.rMin, LEFT_R);
+    let r = d > 0 ? Math.max(spec.rMin, 0.8) : leftRadius(spec).R;
+    // a shallow bend (a lane change, easing in to the kerb) is a long gentle curve, not a corner to brake for
+    if (th[i] < Math.PI / 4) {
+      const room = 0.45 * Math.min(Math.hypot(b.x - a.x, b.y - a.y), Math.hypot(c.x - b.x, c.y - b.y));
+      r = Math.max(r, Math.min(8, room / Math.tan(th[i] / 2)));
+    }
     t[i] = th[i] > Math.PI * 0.97 ? 0 : r * Math.tan(th[i] / 2);
   }
   for (let i = 0; i < n - 1; i++) {
