@@ -349,6 +349,8 @@ export interface CitySave {
   world: WorldSave;
   /** camera: the centre in world tiles and the zoom, so a loaded game opens where it was left */
   cam?: { x: number; y: number; zoom: number };
+  /** The player's own arrangements for this campaign (groups, the map layer, a paused plan), owned by the client. */
+  ui?: unknown;
 }
 
 /** Rebuilds the city map and puts a saved state into it (lookups, paths and AI memory are rebuilt here). */
@@ -375,9 +377,9 @@ export function validateCity(w: World) {
   for (const u of s.units) if (u.loc === 'inside' && !s.buildings[u.bld]) throw new Error('A person is inside a building that does not exist.');
 }
 
-export function citySave(w: World, cam?: CitySave['cam']): CitySave {
+export function citySave(w: World, cam?: CitySave['cam'], ui?: unknown): CitySave {
   const hh = Math.floor(w.s.hour), mm = Math.floor((w.s.hour - hh) * 4) * 15;
-  return { v: 2, when: `day ${w.s.day}, ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`, world: w.save(), cam };
+  return { v: 2, when: `day ${w.s.day}, ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`, world: w.save(), cam, ...(ui !== undefined ? { ui } : {}) };
 }
 
 /**

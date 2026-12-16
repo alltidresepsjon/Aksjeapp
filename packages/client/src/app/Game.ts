@@ -8,7 +8,7 @@
 // The overview (crew, businesses, Herald, goals) and the city map open over the map and pause a campaign.
 
 import { store } from '../ui/storage';
-import { ask } from '../ui/dialog';
+import { ask, choose, promptText } from '../ui/dialog';
 import { Application, Graphics, Sprite, Texture } from 'pixi.js';
 import {
   BTYPES, BUYERS, CHAPTERS, CONTRACT_CRATES, DISTRICTS, OFFICIALS, ROSIE_ON_SLIPS, WITNESSES, buildingPerDay, dailyBooks, PERIOD, RACKETS, SPEC_INFO, repLevel, VEHICLES, VEHICLE_LIST, WEAPONS, WEAPON_LIST, isNight, isOpen, nightFactor,
@@ -35,10 +35,10 @@ export interface GameOptions {
   /** Saves the game; returns a short confirmation. Only for the campaign. */
   onSave?: () => string;
   /** Campaign in the city: a district to show first (it just opened), a saved camera, the advance on offer. */
-  city?: { reveal?: number; cam?: { x: number; y: number; zoom: number }; advance?: () => number };
+  city?: { reveal?: number; cam?: { x: number; y: number; zoom: number }; advance?: () => number; ui?: unknown };
 }
 
-type Mode = 'none' | 'kidnap' | 'routeFrom' | 'routeTo' | 'box' | 'patrol' | 'guard' | 'tail';
+type Mode = 'none' | 'kidnap' | 'routeFrom' | 'routeTo' | 'box' | 'patrol' | 'guard' | 'tail' | 'drive' | 'load' | 'unload';
 
 /** A touch screen without a mouse: phones and tablets. */
 const touchUi = () => matchMedia('(pointer: coarse)').matches;
@@ -85,6 +85,13 @@ export class Game {
   private bigMap: Minimap | null = null;
   private revealing = false;
   private rotPaused = false;
+  private stanceOpen = false;
+  /** Up to three named groups of this campaign's people (stable ids and names, so a reused id is not mistaken). */
+  groups: { name: string; ids: number[]; names: string[] }[] = [];
+  /** Gesture timings (CSS pixels and milliseconds). */
+  static readonly TAP_SLOP = 10;
+  static readonly DOUBLE_MS = 280;
+  static readonly HOLD_MS = 450;
 
   /** Background layers follow the clock, the weather and fires near the middle of the screen. */
   private ambience(v: ViewState) {
@@ -105,11 +112,13 @@ export class Game {
   constructor(private host: HTMLElement, public sess: Session, private opts: GameOptions) {
     this.root = el(`<div class="game ui2">
       <header id="hud">
+        <div class="hc hl">
         <button id="h-menu" class="tb-ic" title="Menu (Esc)" aria-label="Menu">☰</button>
-        <div class="tb-cash"><b id="h-cash">$0</b><small id="h-inc">+$0/day</small></div>
-        <div class="tb-time"><b id="h-clock">08:00</b><small id="h-day">Day 1</small></div>
+        <button class="tb-cash" id="h-econ" title="Money: tap for the books, your name and the heat"><b id="h-cash">$0</b><small id="h-inc">+$0/day</small></button>
         <div class="tb-meter" id="h-heat" title="Heat: from 50 the police hunt that person"><small>Heat</small><div class="bar heat"><i></i></div></div>
-        <div class="tb-meter" id="h-rep"><small>Name</small><b>Tolerated</b></div>
+        </div>
+        <div class="hc hm">
+        <div class="tb-time"><b id="h-clock">08:00</b><small id="h-day">Day 1</small></div>
         <div id="speed">
           <button data-sp="0" title="Pause (Space)" aria-label="Pause">❚❚</button>
           <button data-sp="1" title="Normal speed (1)">1×</button>
@@ -117,23 +126,29 @@ export class Game {
           <button data-sp="3" title="Fastest (3)">3×</button>
           <button data-sp="skip" title="Skip to dusk/dawn (N)" class="skip" aria-label="Skip">⏭</button>
         </div>
-        <button id="h-over" class="tb-ic tb-over" title="Overview: crew, businesses, Herald, goals (Tab)"><span class="ovl">Overview</span><span class="ovi">▤</span><span class="badge" id="ov-badge"></span></button>
-      </header>
-      <main><div id="view">
-        <div id="paused"><b>Paused</b><span id="paused-why"></span><button data-sp="1" class="btn gold">▶ Play</button></div>
+        </div>
+        <div class="hc hr">
         <div id="goals"></div>
         <div id="advisor">
           <div id="adv-bubble"></div>
           <button id="adv-face" title="Messages and rumours">${ADVISOR_SVG}<span class="badge" id="adv-badge"></span></button>
           <div id="adv-log"></div>
         </div>
+        <button id="h-over" class="tb-ic tb-over" title="Overview: crew, businesses, Herald, goals (Tab)"><span class="ovl">Overview</span><span class="ovi">▤</span><span class="badge" id="ov-badge"></span></button>
+        </div>
+        <div id="econ"></div>
+      </header>
+      <main><div id="view">
+        <div id="paused"><b>Paused</b><span id="paused-why"></span><button data-sp="1" class="btn gold">▶ Play</button></div>
         <div id="adv-tut"></div>
         <div id="arrows"></div>
         <div id="modehint"></div>
         <div id="boxsel"></div>
+        <div id="bottom">
         <div id="mm"><div id="mmhost"></div><div class="mmbtns"><button data-mm="city" title="City map (M)">Map</button><button data-z="in" title="Zoom in (+)" aria-label="Zoom in">+</button><button data-z="out" title="Zoom out (−)" aria-label="Zoom out">−</button><button data-mm="fold" class="fold" title="Fold the minimap" aria-label="Fold">◂</button></div></div>
-        <div id="strip"></div><button id="strip-more" class="strip-more" aria-label="More people and cars">›</button>
+        <div class="stripwrap"><div id="strip"></div><button id="strip-more" class="strip-more" aria-label="More people and cars">›</button></div>
         <div id="ctx"></div>
+        </div>
         <div id="more"></div>
         <div id="card"></div>
         <div id="reveal"></div>
@@ -183,6 +198,7 @@ export class Game {
         Object.assign(b.style, { display: 'block', left: Math.min(r.x0, r.x1) + 'px', top: Math.min(r.y0, r.y1) + 'px', width: Math.abs(r.x1 - r.x0) + 'px', height: Math.abs(r.y1 - r.y0) + 'px' });
       },
     });
+    this.loadUi(this.opts.city?.ui);
     this.bindUi();
     this.placeCamera();
     this.app.ticker.add((t) => this.frame(t.deltaMS / 1000));
@@ -400,6 +416,8 @@ export class Game {
   /** Something floating over the map closes on a tap on the map instead of giving an order. */
   private closeFloating(): boolean {
     if (this.logOpen) { this.toggleLog(false); return true; }
+    if (this.econOpen) { this.econOpen = false; this.refresh(); return true; }
+    if ($('#speed', this.root).classList.contains('open')) { $('#speed', this.root).classList.remove('open'); return true; }
     if (this.moreOpen) { this.moreOpen = false; this.refresh(); return true; }
     if (this.revealing) { this.renderer.stopGlide(true); return true; }
     return false;
@@ -419,7 +437,20 @@ export class Game {
     }
     if (this.mode === 'guard') {
       const t = hit.k === 'building' ? hit.b.door : hit.k === 'unit' ? hit.u : hit.k === 'vehicle' ? hit.v : hit.k === 'drop' ? hit.d : hit;
-      this.cmd({ c: 'guard', units: [...this.sel], x: t.x, y: t.y });
+      this.setMode('none');
+      void this.orderPeople((units) => ({ c: 'guard', units, x: t.x, y: t.y }));
+      return;
+    }
+    if (this.mode === 'drive') {
+      if (hit.k === 'building' && this.isLocked(hit.b)) { this.toast('That part of the city is not open yet.'); return; }
+      const t = hit.k === 'building' ? hit.b.door : hit.k === 'unit' ? hit.u : hit.k === 'vehicle' ? hit.v : hit.k === 'drop' ? hit.d : hit;
+      this.cmd({ c: 'drive', v: this.selVehicle, x: t.x, y: t.y });
+      this.setMode('none');
+      return;
+    }
+    if (this.mode === 'load' || this.mode === 'unload') {
+      if (hit.k !== 'building') { this.toast(this.mode === 'load' ? 'Tap a distillery, a pier or a landing.' : 'Tap one of your speakeasies.'); return; }
+      this.cmd({ c: 'cargo', v: this.selVehicle, b: hit.b.id, op: this.mode });
       this.setMode('none');
       return;
     }
@@ -451,8 +482,18 @@ export class Game {
         if (shift || this.multi) { if (this.sel.has(u.id)) this.sel.delete(u.id); else this.sel.add(u.id); }
         else if (this.sel.size === 1 && this.sel.has(u.id)) this.sel.clear();
         else { this.sel.clear(); this.sel.add(u.id); }
+        this.showSelected();
       } else if (this.sel.size) {
-        this.cmd({ c: 'attack', units: [...this.sel], target: u.id });
+        // several people under the finger: ask whom, rather than open fire on the wrong one
+        const near = this.othersNear(x, y, u);
+        if (near.length > 1) {
+          void choose('Who do you mean?', near.slice(0, 4).map((n) => ({ key: String(n.id), label: `${n.name}${n.cop ? ' (police)' : ''}` }))).then((k) => {
+            const t = k ? this.sess.view().units.find((n) => n.id === +k) : undefined;
+            if (t) void this.orderPeople((units) => ({ c: 'attack', units, target: t.id }));
+          });
+          return;
+        }
+        void this.orderPeople((units) => ({ c: 'attack', units, target: u.id }));
         this.toast(u.cop ? 'Shooting at a cop? That will bring the whole precinct.' : `Go get ${u.name}!`);
       } else {
         const f = v.families[u.fam];
@@ -493,8 +534,21 @@ export class Game {
     // ground: a tap with a building panel open only closes it
     if (this.selBuilding >= 0) { this.selBuilding = -1; this.refresh(); return; }
     if (this.selVehicle >= 0) { this.cmd({ c: 'drive', v: this.selVehicle, x: hit.x, y: hit.y }); return; }
-    if (this.sel.size) { this.cmd({ c: 'move', units: [...this.sel], x: hit.x, y: hit.y }); return; }
+    if (this.sel.size) { void this.orderPeople((units) => ({ c: 'move', units, x: hit.x, y: hit.y })); return; }
     this.refresh();
+  }
+  /** Rivals or police drawn within a finger's width of this tap, the one tapped first. */
+  private othersNear(x: number, y: number, first: Unit): Unit[] {
+    const v = this.sess.view();
+    const vis = this.sess.vis();
+    const seen = (u: Unit) => !vis || vis[Math.floor(u.y) * this.sess.map.w + Math.floor(u.x)] === 1;
+    const out = [first];
+    for (const u of v.units) {
+      if (u.id === first.id || this.mine(u) || u.loc !== 'street' || !seen(u)) continue;
+      const p = this.renderer.tileToScreen(u.x, u.y);
+      if (Math.hypot(p.x - x, p.y - 20 - y) < 22) out.push(u);
+    }
+    return out;
   }
   private isLocked(b: Building) {
     const open = this.sess.view().open;
@@ -530,10 +584,13 @@ export class Game {
     this.selVehicle = -1;
     this.setMode('none');
     this.refresh();
+    this.showSelected();
   }
   private multi = false;
   private patrolPts: { x: number; y: number }[] = [];
   private lastCard = { id: -1, t: 0 };
+  private holdTimer = 0;
+  private holdSwallow = 0;
   private paperTab = 'news';
 
   /** Our people in the order of the portrait strip: the boss, lieutenants with their men, everyone else. */
@@ -550,28 +607,198 @@ export class Game {
   private port(u: Unit, v: ViewState) {
     return packPortrait(this.pack, u.hero && v.mode === 'campaign' ? 'nico' : u.tag || u.rosterId || 'x', u.name, true) ?? portrait(u, v.families[u.fam]?.color ?? '#3fbf8a');
   }
-  /** The row of portraits along the bottom: tap selects, a second quick tap centres, drag scrolls. */
+  /**
+   * One status per person, the most pressing first: away (jail), in danger, badly hurt, busy or driving, guarding,
+   * on the way, idle. Idle means free for an order. Text, not only colour, says which.
+   */
+  private pstat(u: Unit, v: ViewState): { k: string; t: string; why: string } {
+    if (u.loc === 'jail') return { k: 'away', t: 'Jail', why: u.trial?.releaseDay ? `Sentenced, out on day ${u.trial.releaseDay}` : 'Arrested: bail, a lawyer or a fixer can help' };
+    if ((u.target >= 0 && v.time - u.lastShot < 2) || v.time - u.lastHurt < 2) return { k: 'danger', t: 'Fight', why: 'In a fight right now' };
+    if (u.hp / u.maxHp < 0.35) return { k: 'hurt', t: 'Hurt', why: `Badly hurt (${Math.round((100 * u.hp) / u.maxHp)}%): rest inside one of our buildings` };
+    if (u.loc === 'car') {
+      const c = v.vehicles.find((x) => x.id === u.car);
+      const driver = c && c.seats[0] === u.id;
+      return { k: 'busy', t: driver ? 'Drive' : 'Car', why: c ? `${driver ? 'Driving' : 'Riding in'} the ${c.name}${c.route ? ' on a supply route' : ''}` : 'In a car' };
+    }
+    if (u.task) return { k: 'busy', t: 'Busy', why: this.status(u, v).replace(/<[^>]+>/g, '') };
+    const o = u.order;
+    if (o.k === 'guard' || o.k === 'patrol') return { k: 'guard', t: o.k === 'guard' ? 'Guard' : 'Patrol', why: o.k === 'guard' ? 'Holding a spot' : 'Walking a patrol' };
+    if (u.loc === 'inside') return { k: 'guard', t: 'Inside', why: `Inside ${v.buildings[u.bld]?.name ?? 'a building'}: holds it, heals up` };
+    if (o.k === 'goto' || o.k === 'move' || o.k === 'board' || o.k === 'attack' || o.k === 'kidnap' || o.k === 'tail' || o.k === 'retreat') return { k: 'move', t: 'Going', why: this.status(u, v).replace(/<[^>]+>/g, '') };
+    return { k: 'idle', t: 'Idle', why: 'Free for an order' };
+  }
+  /** The row of portraits along the bottom: tap selects, a quick second tap centres, hold opens the details, drag scrolls. */
   private strip(v: ViewState) {
     const crew = this.crewOrder(v);
     const html = crew.map((u) => {
       const hp = Math.max(0, u.hp / u.maxHp);
-      const where = u.loc === 'jail' ? '⛓' : u.loc === 'car' ? '🚗' : u.loc === 'inside' ? '🏠' : '';
-      const fighting = (u.target >= 0 && v.time - u.lastShot < 2) || v.time - u.lastHurt < 2;
+      const st = this.pstat(u, v);
       const hurt = v.time - u.lastHurt < 0.6;
       const men = crew.filter((x) => x.leader === u.id).length;
-      return `<button class="pc ${this.sel.has(u.id) ? 'sel' : ''} ${u.leader >= 0 ? 'follower' : ''} ${fighting ? 'fight' : ''} ${hurt ? 'hurt' : ''} ${u.loc === 'jail' ? 'jailed' : ''} ${u.hero ? 'hero' : ''}" data-card="${u.id}" title="${esc(u.name)} · ${esc(u.role)}">
+      return `<button class="pc ${this.sel.has(u.id) ? 'sel' : ''} ${u.leader >= 0 ? 'follower' : ''} ${st.k === 'danger' ? 'fight' : ''} ${hurt ? 'hurt' : ''} ${u.loc === 'jail' ? 'jailed' : ''} ${u.hero ? 'hero' : ''}" data-card="${u.id}" title="${esc(u.name)} · ${esc(st.why)}">
         <img src="${this.port(u, v)}" alt=""><span class="nm">${esc(u.name.split(' ')[0])}</span>
         <span class="hp"><i style="width:${hp * 100}%;background:${hp > 0.4 ? '#7be08f' : '#ff6b5a'}"></i></span>
-        ${where ? `<span class="wh">${where}</span>` : ''}${men ? `<span class="lt">👑${men}</span>` : ''}${u.sp ? '<span class="spdot"></span>' : ''}
+        <span class="pst ${st.k}">${st.t}</span>${men ? `<span class="lt">👑${men}</span>` : ''}${u.sp ? '<span class="spdot"></span>' : ''}
       </button>`;
     }).join('');
-    const cars = v.vehicles.filter((c) => c.fam === this.sess.fam && !c.dead).map((c) => `<button class="pc car ${this.selVehicle === c.id ? 'sel' : ''}" data-car="${c.id}" title="${esc(c.name)}"><span class="carico">🚗</span><span class="nm">${esc(VEHICLES[c.model].name.split(' ')[0])}</span><span class="hp"><i style="width:${(100 * c.hp) / c.maxHp}%;background:#9ab"></i></span></button>`).join('');
+    const cars = v.vehicles.filter((c) => c.fam === this.sess.fam && !c.dead).map((c) => {
+      const st = c.route ? 'Route' : c.seats.length ? (c.path.length ? 'Drive' : 'Parked') : 'Empty';
+      return `<button class="pc car ${this.selVehicle === c.id ? 'sel' : ''}" data-car="${c.id}" title="${esc(c.name)}${c.route ? ' · on a supply route' : ''}"><span class="carico">🚗</span><span class="nm">${esc(VEHICLES[c.model].name.split(' ')[0])}</span><span class="hp"><i style="width:${(100 * c.hp) / c.maxHp}%;background:#9ab"></i></span><span class="pst ${c.route || c.path.length ? 'busy' : 'idle'}">${st}</span></button>`;
+    }).join('');
     setHtml($('#strip', this.root), html + cars);
   }
+  /** After the player changed the selection: the first selected portrait scrolls into view (never on its own). */
+  private showSelected() {
+    requestAnimationFrame(() => {
+      const st = $('#strip', this.root);
+      const el2 = st.querySelector<HTMLElement>('.pc.sel');
+      if (!el2) return;
+      const a = el2.offsetLeft - st.scrollLeft, b = a + el2.offsetWidth;
+      if (a < 0 || b > st.clientWidth) st.scrollTo({ left: Math.max(0, el2.offsetLeft - 20), behavior: 'smooth' });
+    });
+  }
+
+  // ---------- a person's details: hold a portrait, or More → Details ----------
+  private openDetails(id: number) {
+    this.ov = '';
+    this.detailsId = id;
+    this.openOverlay('<div class="modal pdet"></div>');
+    this.detailsPanel(this.sess.view());
+  }
+  private detailsId = -1;
+  private place(x: number, y: number): string {
+    const m = this.sess.map;
+    if (!m.districts?.length) return '';
+    const bx = Math.max(0, Math.min(m.bw - 1, Math.floor((x - 1) / PERIOD))), by = Math.max(0, Math.min(m.bh - 1, Math.floor((y - 1) / PERIOD)));
+    return m.districts[m.blockDistrict[by * m.bw + bx]] ?? '';
+  }
+  private detailsPanel(v: ViewState) {
+    const box = $('#overlay .pdet', this.root);
+    if (!box) return;
+    const u = v.units.find((x) => x.id === this.detailsId);
+    const close = '<div class="row-btns"><button class="btn" data-a="close">Back to the city</button></div>';
+    if (!u || u.loc === 'dead') { setHtml(box, `<p class="mute">${u ? `${esc(u.name)} is dead.` : 'That person is no longer with the family.'}</p>${close}`); return; }
+    const fam = v.families[this.sess.fam];
+    const st = this.pstat(u, v);
+    const p = this.where(u, v);
+    let where = '';
+    if (u.loc === 'jail') where = 'In the city jail';
+    else if (u.loc === 'inside') where = `Inside ${v.buildings[u.bld]?.name ?? ''}${this.place(p.x, p.y) ? ', ' + this.place(p.x, p.y) : ''}`;
+    else if (u.loc === 'car') { const c = v.vehicles.find((x) => x.id === u.car); where = `In the ${c?.name ?? 'car'}, ${this.place(p.x, p.y)}`; }
+    else where = `On the street, ${this.place(p.x, p.y)}`;
+    // where to, only when the order names it
+    let to = '';
+    const o = u.order as { k: string; b?: number; x?: number; y?: number; act?: string };
+    if (o.k === 'goto' && o.b !== undefined) to = `${v.buildings[o.b]?.name ?? ''}${o.act ? ` (${o.act})` : ''}`;
+    else if ((o.k === 'move' || o.k === 'guard') && o.x !== undefined) to = `${o.k === 'guard' ? 'Guarding a spot in ' : ''}${this.place(o.x, o.y!)}`;
+    if (u.loc === 'car') {
+      const c = v.vehicles.find((x) => x.id === u.car);
+      if (c?.route) to = `Supply route: ${v.buildings[c.route.from]?.name ?? '?'} → ${v.buildings[c.route.to]?.name ?? '?'}`;
+    }
+    let acts = `<button class="btn gold" data-a="sel" data-id="${u.id}">Select and show</button>`;
+    if (u.loc === 'jail') {
+      const fixer = v.units.some((x) => x.fam === fam.id && x.spec === 'fixer' && x.loc !== 'jail');
+      const bail = Math.round(u.bail * (fixer ? 0.5 : 1));
+      acts = `<button class="btn gold" data-a="bail" data-id="${u.id}" ${fam.money < bail ? 'disabled' : ''}>Bail ${money(bail)}</button>`;
+      if (u.trial && !u.trial.lawyer && !u.trial.releaseDay) { const lc = 150 + u.level * 30; acts += `<button class="btn" data-a="lawyer" data-id="${u.id}" ${fam.money < lc ? 'disabled' : ''}>Hire a lawyer ${money(lc)}</button>`; }
+    }
+    const skill = u.sp > 0 ? `<p class="small">Skill points: ${u.sp} ${(['muscle', 'aim', 'charm', 'stealth'] as StatKey[]).map((k) => `<button class="mini" data-a="skill" data-id="${u.id}" data-stat="${k}">+${statIcons[k]}</button>`).join('')}</p>` : '';
+    setHtml(box, `<div class="pd-head"><img class="rp" src="${this.port(u, v)}" alt=""><div><h2>${esc(u.name)}</h2><p class="mute">${esc(u.role)} · level ${u.level}${u.spec !== 'none' ? ' · ' + esc(SPEC_INFO[u.spec].name) : ''}</p></div></div>
+      <table class="ledger pd">
+        <tr><td>Now</td><td><b class="pst-t ${st.k}">${st.t}</b> ${esc(st.why)}</td></tr>
+        <tr><td>Where</td><td>${esc(where)}</td></tr>
+        ${to ? `<tr><td>Heading for</td><td>${esc(to)}</td></tr>` : ''}
+        <tr><td>Health</td><td>${Math.round(u.hp)} / ${Math.round(u.maxHp)}</td></tr>
+        <tr><td>Skills</td><td>${statStars(u.stats)}</td></tr>
+        <tr><td>Gun</td><td>${WEAPONS[u.weapon].name}</td></tr>
+        <tr><td>Wage</td><td>${u.wage ? money(u.wage) + ' a day' : 'Family: no wage'}</td></tr>
+        <tr><td>Heat</td><td>${Math.round(u.heat)}${u.heat >= 50 ? ' · the police hunt him' : ''}</td></tr>
+      </table>${skill}
+      <div class="row-btns">${acts}<button class="btn" data-a="close">Back to the city</button></div>`);
+  }
+
+  // ---------- groups: up to three, saved with the campaign ----------
+  private groupMembers(g: { ids: number[]; names: string[] }, v: ViewState) {
+    return g.ids.map((id, i) => v.units.find((u) => u.id === id && u.name === g.names[i] && u.fam === this.sess.fam && u.loc !== 'dead')).filter((u): u is Unit => !!u);
+  }
+  /** "2 of 3 available · Lou is driving" */
+  private groupLine(g: { ids: number[]; names: string[] }, v: ViewState): string {
+    const ms = this.groupMembers(g, v);
+    const free = ms.filter((u) => u.loc === 'street' || u.loc === 'inside');
+    const away = ms.filter((u) => !free.includes(u)).map((u) => `${u.name.split(' ')[0]} is ${u.loc === 'jail' ? 'in jail' : u.loc === 'car' ? 'driving' : 'away'}`);
+    const gone = g.ids.length - ms.length;
+    return `${free.length} of ${g.ids.length} available${away.length ? ' · ' + away.join(', ') : ''}${gone ? ` · ${gone} gone` : ''}`;
+  }
+  private groupsMenu(v: ViewState, withSel: boolean): string {
+    const rows = this.groups.map((g, i) => `<button class="mb" data-a="grpRecall" data-id="${i}">${esc(g.name)}<small>${esc(this.groupLine(g, v))}</small></button>
+      <div class="mb-tools">${withSel ? `<button class="mini" data-a="grpUpdate" data-id="${i}">Replace with selected</button>` : ''}<button class="mini" data-a="grpRename" data-id="${i}">Rename</button><button class="mini red" data-a="grpDelete" data-id="${i}">Delete</button></div>`).join('');
+    const save = withSel ? (this.groups.length < 3 ? '<button class="mb" data-a="grpSave">Save selected as a group…<small>Up to three groups, kept with this campaign</small></button>' : '<p class="mb-note">Three groups saved. Replace or delete one to save another.</p>') : '';
+    return `<button class="mb ${this.multi ? 'on' : ''}" data-a="multi">Multi-select ${this.multi ? 'ON' : 'OFF'}<small>Each tap adds or removes one person</small></button>
+      ${rows || (withSel ? '' : '<p class="mb-note">No groups yet. Select people, then More → Save selected as a group.</p>')}${save}`;
+  }
+  private recallGroup(i: number) {
+    const v = this.sess.view();
+    const g = this.groups[i];
+    if (!g) return;
+    const ms = this.groupMembers(g, v).filter((u) => u.loc === 'street' || u.loc === 'inside' || u.loc === 'car');
+    this.sel.clear(); this.selVehicle = -1; this.selBuilding = -1;
+    for (const u of ms) this.sel.add(u.id);
+    this.moreOpen = false;
+    this.toast(`${g.name}: ${this.groupLine(g, v)}.`);
+    this.showSelected();
+  }
+  /** The UI state kept with the campaign save (groups now; the map layer and a paused plan later). */
+  uiState(): { v: 1; groups: { name: string; ids: number[]; names: string[] }[]; layer?: string; plan?: unknown } {
+    return { v: 1, groups: this.groups.map((g) => ({ name: g.name, ids: [...g.ids], names: [...g.names] })), layer: this.mapLayer, plan: this.planSave() };
+  }
+  private loadUi(raw: unknown) {
+    const u = raw as Partial<ReturnType<Game['uiState']>> | undefined;
+    if (!u || u.v !== 1) return;
+    if (Array.isArray(u.groups)) this.groups = u.groups.filter((g) => g && typeof g.name === 'string' && Array.isArray(g.ids) && Array.isArray(g.names)).slice(0, 3);
+    if (typeof u.layer === 'string') this.mapLayer = u.layer;
+    this.planLoad(u.plan);
+  }
+  mapLayer = 'territory';
+  protected planSave(): unknown { return undefined; }
+  protected planLoad(_p: unknown) { /* phase 2 */ }
+
+  /** Orders to people who drive a supply route: ask first, so a route is never cut by accident. */
+  private async keepRoutes(ids: number[]): Promise<number[] | null> {
+    const v = this.sess.view();
+    const drivers = ids.map((id) => v.units.find((u) => u.id === id)).filter((u): u is Unit => !!u && u.loc === 'car' && !!v.vehicles.find((c) => c.id === u.car && c.route));
+    if (!drivers.length) return ids;
+    const names = drivers.map((u) => u.name.split(' ')[0]).join(' and ');
+    const car = v.vehicles.find((c) => c.id === drivers[0].car)!;
+    const others = ids.length - drivers.length;
+    const k = await choose(`${names} ${drivers.length > 1 ? 'drive' : 'drives'} the ${car.name} on a supply route. This order would stop the deliveries.`, [
+      { key: 'keep', label: others ? `Keep route (${others} go${others === 1 ? 'es' : ''})` : 'Keep route', gold: true },
+      { key: 'reassign', label: 'Reassign' },
+    ]);
+    if (k === 'keep') return ids.filter((id) => !drivers.some((d) => d.id === id));
+    if (k === 'reassign') return ids;
+    return null;
+  }
+  /** Who of these can take an order now; the rest are named in one short line. */
+  private able(ids: number[]): number[] {
+    const v = this.sess.view();
+    const us = ids.map((id) => v.units.find((u) => u.id === id)).filter((u): u is Unit => !!u);
+    const out = us.filter((u) => u.loc === 'street' || u.loc === 'inside' || u.loc === 'car');
+    const left = us.filter((u) => !out.includes(u));
+    if (left.length) this.toast(`${left.map((u) => u.name.split(' ')[0]).join(', ')} ${left.length > 1 ? 'stay' : 'stays'} behind: ${left.map((u) => (u.loc === 'jail' ? 'in jail' : 'not free')).join(', ')}.`);
+    return out.map((u) => u.id);
+  }
+  /** Every order to people goes through here: route drivers are asked about, the unavailable are named. */
+  private async orderPeople(make: (ids: number[]) => Command) {
+    const ids = await this.keepRoutes(this.able([...this.sel]));
+    if (!ids || !ids.length) return;
+    this.cmd(make(ids));
+  }
+
   private startPatrol() {
     if (this.patrolPts.length < 2) { this.toast('Tap at least two spots for a patrol.'); return; }
-    this.cmd({ c: 'patrol', units: [...this.sel], pts: this.patrolPts });
+    const pts = this.patrolPts;
     this.patrolPts = [];
+    void this.orderPeople((units) => ({ c: 'patrol', units, pts }));
     this.setMode('none');
   }
   private setMode(m: Mode) {
@@ -585,7 +812,7 @@ export class Game {
       hint.style.display = 'block';
       return;
     }
-    const text = m === 'kidnap' ? 'Kidnap: tap the rival to grab. One of our cars must be close by.' : m === 'routeFrom' ? 'Supply route: tap where to LOAD (your distillery, or a smugglers\' pier at night).' : m === 'routeTo' ? 'Supply route: now tap the speakeasy to deliver to.' : m === 'box' ? 'Drag a box around the people you want.' : '';
+    const text = m === 'drive' ? 'Drive: tap the street or a building to drive there.' : m === 'load' ? 'Load: tap a distillery, a pier or a landing.' : m === 'unload' ? 'Deliver: tap one of your speakeasies.' : m === 'kidnap' ? 'Kidnap: tap the rival to grab. One of our cars must be close by.' : m === 'routeFrom' ? 'Supply route: tap where to LOAD (your distillery, or a smugglers\' pier at night).' : m === 'routeTo' ? 'Supply route: now tap the speakeasy to deliver to.' : m === 'box' ? 'Drag a box around the people you want.' : '';
     hint.innerHTML = text ? `${esc(text)} <button data-mode-cancel>Cancel</button>` : '';
     hint.style.display = text ? 'block' : 'none';
   }
@@ -626,6 +853,7 @@ export class Game {
     for (const u of this.sess.view().units) if (this.mine(u) && (u.loc === 'street' || u.loc === 'inside')) this.sel.add(u.id);
     this.selVehicle = -1;
     this.refresh();
+    this.showSelected();
   }
   private where(u: Unit, v: ViewState) {
     return u.loc === 'car' ? v.vehicles.find((x) => x.id === u.car) ?? u : u.loc === 'inside' ? v.buildings[u.bld]?.door ?? u : u;
@@ -644,6 +872,12 @@ export class Game {
       const b = (e.target as HTMLElement).closest<HTMLElement>('[data-sp]');
       if (!b) return;
       const sp = b.dataset.sp!;
+      const box = $('#speed', r);
+      // narrow screens: the speeds hide behind the active one; a tap on it opens the others
+      if (getComputedStyle(box).getPropertyValue('--fold').trim() === '1' && b.closest('#speed') && sp !== '0') {
+        if (!box.classList.contains('open') && b.classList.contains('on')) { box.classList.add('open'); return; }
+        box.classList.remove('open');
+      }
       if (sp === 'skip') { this.sess.skip(); this.refresh(); }
       else if (sp === '0') this.togglePause();
       else this.setSpeed(+sp);
@@ -651,6 +885,8 @@ export class Game {
     $('#speed', r).onclick = speed;
     $('#paused', r).onclick = speed;
     $('#h-menu', r).onclick = () => this.menu();
+    $('#h-econ', r).onclick = () => { audio.unlock(); this.econOpen = !this.econOpen; this.refresh(); };
+    $('#econ', r).onclick = (e) => { if ((e.target as HTMLElement).closest('[data-a="ovtab"]')) { this.econOpen = false; this.openOverview('biz'); } };
     $('#h-over', r).onclick = () => { audio.unlock(); this.openOverview(this.ov || 'crew'); };
     $('#mm', r).onclick = (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('button');
@@ -671,6 +907,19 @@ export class Game {
       this.stripArrow();
     }, { passive: true });
     $('#strip-more', r).addEventListener('click', () => { const st = $('#strip', r); st.scrollBy({ left: st.clientWidth * 0.8, behavior: 'smooth' }); });
+    // hold a portrait: the details, once; a drag that starts there scrolls the row and does nothing else
+    let hold: { id: number; x: number; y: number; t: number } | null = null;
+    $('#strip', r).addEventListener('pointerdown', (e) => {
+      const c = (e.target as HTMLElement).closest<HTMLElement>('[data-card]');
+      clearTimeout(this.holdTimer);
+      if (!c || !e.isPrimary) { hold = null; return; }
+      hold = { id: +c.dataset.card!, x: e.clientX, y: e.clientY, t: performance.now() };
+      this.holdTimer = window.setTimeout(() => { if (!hold) return; const id = hold.id; hold = null; this.holdSwallow = performance.now() + 700; navigator.vibrate?.(12); this.openDetails(id); }, Game.HOLD_MS);
+    });
+    const cancelHold = (e: PointerEvent) => { if (hold && (e.type !== 'pointermove' || Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > Game.TAP_SLOP)) { hold = null; clearTimeout(this.holdTimer); } };
+    for (const t of ['pointermove', 'pointerup', 'pointercancel', 'pointerleave'] as const) $('#strip', r).addEventListener(t, cancelHold);
+    $('#strip', r).addEventListener('scroll', () => { hold = null; clearTimeout(this.holdTimer); }, { passive: true });
+    $('#strip', r).addEventListener('contextmenu', (e) => e.preventDefault());
     $('#strip', r).addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
       const v = this.sess.view();
@@ -678,8 +927,11 @@ export class Game {
       if (car) {
         const id = +car.dataset.car!;
         const c = v.vehicles.find((x) => x.id === id);
-        if (this.selVehicle === id && c) this.renderer.centerOnTile(c.x, c.y);
-        this.selVehicle = id; this.sel.clear(); this.selBuilding = -1;
+        const now = performance.now();
+        if (now < this.holdSwallow) return;
+        if (this.lastCard.id === -100 - id && now - this.lastCard.t < Game.DOUBLE_MS && c) { this.renderer.centerOnTile(c.x, c.y); this.lastCard = { id: -1, t: 0 }; return; }
+        this.lastCard = { id: -100 - id, t: now };
+        this.selVehicle = id; this.sel.clear(); this.selBuilding = -1; this.moreOpen = false;
         this.refresh();
         return;
       }
@@ -690,9 +942,12 @@ export class Game {
       const u = v.units.find((x) => x.id === id);
       if (!u) return;
       const now = performance.now();
-      if (this.lastCard.id === id && now - this.lastCard.t < 400) {
+      if (now < this.holdSwallow) return;
+      if (this.lastCard.id === id && now - this.lastCard.t < Game.DOUBLE_MS) {
         const p = this.where(u, v);
         this.renderer.centerOnTile(p.x, p.y);
+        this.lastCard = { id: -1, t: 0 };
+        return;
       } else if ((e as MouseEvent).shiftKey || this.multi) { if (this.sel.has(id)) this.sel.delete(id); else this.sel.add(id); }
       else {
         this.sel.clear(); this.sel.add(id);
@@ -759,6 +1014,39 @@ export class Game {
         break;
       }
       case 'multi': this.multi = !this.multi; this.moreOpen = false; break;
+      case 'single': { const first = [...this.sel][0]; this.sel.clear(); if (first !== undefined) this.sel.add(first); this.multi = false; this.moreOpen = false; break; }
+      case 'stanceMenu': this.stanceOpen = !(this.moreOpen && this.stanceOpen); this.moreOpen = this.stanceOpen; break;
+      case 'details': this.moreOpen = false; this.openDetails(id); return;
+      case 'grpRecall': this.recallGroup(id); break;
+      case 'grpSave': case 'grpUpdate': {
+        const us = this.selectedUnits();
+        if (!us.length) { this.toast('Select the people for the group first.'); return; }
+        const put = (name: string) => {
+          const g = { name, ids: us.map((u) => u.id), names: us.map((u) => u.name) };
+          if (a === 'grpUpdate' && this.groups[id]) this.groups[id] = { ...g, name: this.groups[id].name }; else if (this.groups.length < 3) this.groups.push(g);
+          this.moreOpen = false; this.opts.onSave?.(); this.refresh();
+        };
+        if (a === 'grpUpdate') put(this.groups[id]?.name ?? 'Group');
+        else void promptText('A name for this group', `Crew ${this.groups.length + 1}`).then((n) => { if (n) put(n); });
+        return;
+      }
+      case 'grpRename': void promptText('Rename the group', this.groups[id]?.name ?? '').then((n) => { if (n && this.groups[id]) { this.groups[id].name = n; this.opts.onSave?.(); this.refresh(); } }); return;
+      case 'grpDelete': { const g = this.groups[id]; if (!g) return; void ask(`Delete the group "${g.name}"? The people stay in the family.`, 'Delete').then((ok) => { if (ok) { this.groups.splice(id, 1); this.opts.onSave?.(); this.refresh(); } }); return; }
+      case 'mmPin': this.mmOpen = !this.mmOpen; this.minimap.update(0, true); this.closeOverlay(); return;
+      case 'locateCar': { const c = v.vehicles.find((x) => x.id === this.selVehicle); if (c) this.renderer.centerOnTile(c.x, c.y); this.moreOpen = false; break; }
+      case 'driveMode': this.setMode(this.mode === 'drive' ? 'none' : 'drive'); break;
+      case 'loadMode': this.setMode(this.mode === 'load' ? 'none' : 'load'); break;
+      case 'unloadMode': this.setMode(this.mode === 'unload' ? 'none' : 'unload'); break;
+      case 'boardNear': {
+        const c = v.vehicles.find((x) => x.id === this.selVehicle);
+        const free = c ? v.units.filter((u) => this.mine(u) && u.loc === 'street' && this.pstat(u, v).k === 'idle').sort((a2, b2) => Math.hypot(a2.x - c.x, a2.y - c.y) - Math.hypot(b2.x - c.x, b2.y - c.y))[0] : undefined;
+        if (!c) return;
+        if (!free) { this.toast('Nobody is free on the street. Select someone and tap the car.'); return; }
+        this.cmd({ c: 'board', units: [free.id], v: c.id });
+        this.toast(`${free.name.split(' ')[0]} is getting in the ${c.name}.`);
+        this.moreOpen = false;
+        return;
+      }
       case 'selcar': { this.selVehicle = id; this.sel.clear(); this.closeOverlay(); const c = v.vehicles.find((x) => x.id === id); if (c) this.renderer.centerOnTile(c.x, c.y); break; }
       case 'all': this.selectAll(); this.moreOpen = false; return;
       case 'box': this.setMode(this.mode === 'box' ? 'none' : 'box'); break;
@@ -791,7 +1079,13 @@ export class Game {
       case 'mickGo': this.mickConfirm = true; break;
       case 'mickNo': this.mickConfirm = false; break;
       case 'mickYes': this.mickConfirm = false; if (!this.cmd({ c: 'letMickGo' })) this.closeOverlay(); return;
-      case 'act': this.cmd({ c: 'act', units, b: this.selBuilding, act: t.dataset.v as Act, arg: t.dataset.arg }); if (units.length && t.dataset.v !== 'arm') { this.selBuilding = -1; break; } return;
+      case 'act': {
+        const b = this.selBuilding, act = t.dataset.v as Act, arg = t.dataset.arg;
+        if (!units.length) { this.cmd({ c: 'act', units, b, act, arg }); return; }
+        void this.orderPeople((ids) => ({ c: 'act', units: ids, b, act, arg }));
+        if (act !== 'arm') { this.selBuilding = -1; break; }
+        return;
+      }
       case 'manager': this.cmd({ c: 'manager', b: this.selBuilding, idx: id }); return;
       case 'fireManager': this.cmd({ c: 'fireManager', b: this.selBuilding }); return;
       case 'guard': this.cmd({ c: 'hireGuard', b: this.selBuilding }); return;
@@ -806,7 +1100,7 @@ export class Game {
       case 'hostage': this.cmd({ c: 'hostage', unit: id, what: t.dataset.v as 'interrogate' }); return;
       case 'closeCard': this.selBuilding = -1; break;
       case 'cardMore': this.cardMore = !this.cardMore; break;
-      case 'walk': { const b = v.buildings[this.selBuilding]; if (b) this.cmd({ c: 'move', units, x: b.door.x, y: b.door.y }); this.selBuilding = -1; break; }
+      case 'walk': { const b = v.buildings[this.selBuilding]; if (b) void this.orderPeople((ids) => ({ c: 'move', units: ids, x: b.door.x, y: b.door.y })); this.selBuilding = -1; break; }
       case 'close': this.closeOverlay(); break;
       case 'backdrop': // only a tap outside the dialog closes it
         if (t !== e.target) return; this.closeOverlay(); return;
@@ -830,7 +1124,7 @@ export class Game {
     o.innerHTML = '';
     o.className = '';
     this.ov = '';
-    this.dealOpen = false; this.mickConfirm = false;
+    this.dealOpen = false; this.mickConfirm = false; this.detailsId = -1;
     this.bigMap?.destroy(); this.bigMap = null;
     if (this.ovPaused && this.sess.paused && !this.rotPaused) this.sess.togglePause();
     this.ovPaused = false;
@@ -858,7 +1152,7 @@ export class Game {
   private openCityMap() {
     this.ov = '';
     const W = Math.min(innerWidth - 24, (innerHeight - 70) * 2, 1100);
-    this.openOverlay(`<div class="citymap"><div class="cm-head"><b>Port Halloran</b><span class="mute">Tap a place to look there</span><button class="x" data-a="close" aria-label="Close">×</button></div><div class="cm-host"></div></div>`);
+    this.openOverlay(`<div class="citymap"><div class="cm-head"><b>Port Halloran</b><span class="mute">Tap a place to look there</span><button class="mini" data-a="mmPin">${this.mmOpen ? 'Hide minimap' : 'Show minimap'}</button><button class="x" data-a="close" aria-label="Close">×</button></div><div class="cm-host"></div></div>`);
     this.bigMap = new Minimap(this.sess.map, this.sess, this.renderer, $('.cm-host', this.root), { width: W, labels: true, onJump: () => this.closeOverlay() });
     this.bigMap.update(0, true);
   }
@@ -890,22 +1184,14 @@ export class Game {
     this.card(v);
     if (this.ov) this.overview(v);
     if (this.dealOpen) this.dealPanel(v);
+    if (this.detailsId >= 0) this.detailsPanel(v);
     const r = this.root;
     r.classList.toggle('mm-folded', !this.mmOpen);
-    // the portrait strip fills the room between the minimap and the actions; panels sit above the bottom row
-    const mmW = $('#mm', r).offsetWidth, ctx = $('#ctx', r), stripH = $('#strip', r).offsetHeight;
-    r.style.setProperty('--mmw', mmW + 'px');
-    r.style.setProperty('--ctxw', ctx.offsetWidth + 'px');
-    r.style.setProperty('--goalw', ($('#goals', r).offsetWidth || 0) + 'px');
-    r.style.setProperty('--row-h', Math.max(ctx.offsetHeight, stripH, 48) + 'px');
-    // the portrait strip gets exactly the room between the minimap and the action bar, measured, never under either
-    const view = $('#view', r).getBoundingClientRect(), strip = $('#strip', r);
-    if (view.width && getComputedStyle(ctx).display !== 'none') {
-      const c = ctx.getBoundingClientRect(), m = $('#mm', r).getBoundingClientRect();
-      const sameRow = c.top < strip.getBoundingClientRect().bottom && c.bottom > strip.getBoundingClientRect().top;
-      strip.style.left = Math.round((m.width ? m.right : view.left) - view.left + 6) + 'px';
-      strip.style.right = sameRow ? Math.round(view.right - c.left + 6) + 'px' : '';
-    }
+    // panels above the bottom row stand on its measured height; the goals sit under the top clusters
+    const strip = $('#strip', r);
+    r.style.setProperty('--row-h', Math.max($('#bottom', r).offsetHeight, 48) + 'px');
+    r.style.setProperty('--top-h', Math.max(($('#hud .hr', r) as HTMLElement).offsetHeight, 36) + 'px');
+    r.style.setProperty('--goalw', '0px');
     strip.classList.toggle('more-r', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 2);
     strip.classList.toggle('more-l', strip.scrollLeft > 2);
     this.stripArrow();
@@ -984,6 +1270,15 @@ export class Game {
     const more = compact && active.length > 1 ? `<span class="g-more">+${active.length - 1}</span>` : '';
     const head = `<button class="g-head" data-g="fold"><b>${esc(this.opts.title.replace(/^Chapter (\d+):/, 'Ch. $1 ·'))}</b><span class="g-count">${done}/${main.length}</span>${more}<span class="g-fold">${this.goalsOpen && !compact ? '▴' : '▾'}</span></button>`;
     const lines = this.goalsOpen ? show.map((o) => `<button class="g-line ${o.optional ? 'opt' : ''}" data-goal="${esc(o.id)}" title="${esc(o.text)}"><span class="g-txt">${esc(this.opts.names ? this.opts.names(o.short ?? o.text) : o.short ?? o.text)}</span>${o.progress ? `<span class="g-prog">${esc(o.progress)}</span>` : ''}<span class="g-find" aria-hidden="true">◎</span></button>`).join('') : '';
+    // one goal on the map: a single line; ▾ unfolds the chapter and the other goals downwards
+    if (compact) {
+      const o = show[0];
+      const unfold = `<span class="g-fold" data-g="fold" aria-label="All goals">${active.length > 1 ? `<span class="g-more">+${active.length - 1}</span>` : ''}▾</span>`;
+      setHtml(box, o ? `<button class="g-line ${o.optional ? 'opt' : ''}" data-goal="${esc(o.id)}" title="${esc(o.text)}"><span class="g-txt">${esc(this.opts.names ? this.opts.names(o.short ?? o.text) : o.short ?? o.text)}</span>${o.progress ? `<span class="g-prog">${esc(o.progress)}</span>` : ''}${unfold}</button>` : head);
+      box.classList.add('one'); box.classList.remove('folded');
+      return;
+    }
+    box.classList.remove('one');
     setHtml(box, head + lines);
     box.classList.toggle('folded', !this.goalsOpen);
   }
@@ -1072,10 +1367,6 @@ export class Game {
     const r = this.root, st = $('#strip', r), btn = $('#strip-more', r);
     const more = st.classList.contains('more-r') && st.offsetWidth > 0;
     btn.classList.toggle('show', more);
-    if (!more) return;
-    btn.style.left = Math.round(st.offsetLeft + st.offsetWidth - 26) + 'px';
-    btn.style.top = Math.round(st.offsetTop) + 'px';
-    btn.style.height = Math.round(st.offsetHeight) + 'px';
   }
   private lessonOn() { return this.tutStep >= 0 && !!$('#adv-tut', this.root).className; }
   private tutorial(v: ViewState) {
@@ -1171,9 +1462,7 @@ export class Game {
     ($('#h-heat i', r) as HTMLElement).style.width = mh + '%';
     hb.classList.toggle('hot', mh >= 50);
     hb.title = `Heat ${Math.round(mh)}: from 50 the police hunt that person`;
-    const lvl = repLevel(fam.rep);
-    $('#h-rep b', r).textContent = lvl.name.replace('Pillar of the community', 'Pillar');
-    ($('#h-rep', r) as HTMLElement).title = `Standing with the public: ${Math.round(fam.rep)}. ${lvl.desc}`;
+    this.econPanel(v, mh);
     const sp = this.sess.paused ? '0' : this.sess.skipping ? 'skip' : String(this.sess.speed);
     $$('#speed button', r).forEach((b) => b.classList.toggle('on', b.dataset.sp === sp));
     ($('#speed .skip', r) as HTMLElement).title = night ? 'Skip to dawn (N)' : 'Skip to dusk (N)';
@@ -1189,6 +1478,25 @@ export class Game {
     this.root.classList.toggle('is-paused', showPaused);
     $('#paused-why', r).textContent = this.pausedWhy;
     r.classList.toggle('night', nightFactor(v.hour) > 0.5);
+  }
+
+  /** Tap the money: the day's books, the name on the street and who is hottest, under the top-left cluster. */
+  private econOpen = false;
+  private econPanel(v: ViewState, heat: number) {
+    const box = $('#econ', this.root);
+    box.classList.toggle('show', this.econOpen);
+    if (!this.econOpen) { if (box.innerHTML) box.innerHTML = ''; return; }
+    const fam = v.families[this.sess.fam];
+    const b = dailyBooks(v, fam.id);
+    const lvl = repLevel(fam.rep);
+    const hot = v.units.filter((u) => u.fam === fam.id && u.loc !== 'dead' && u.loc !== 'held' && !u.cop).sort((a, c) => c.heat - a.heat)[0];
+    setHtml(box, `<div class="ec-row"><span>Cash in hand</span><b>${money(fam.money)}</b></div>
+      <div class="ec-row"><span>${b.places} propert${b.places === 1 ? 'y' : 'ies'} · gross a day</span><b>${money(b.gross)}</b></div>
+      <div class="ec-row"><span>Wages a day</span><b>−${money(b.wages)}</b></div>
+      <div class="ec-row sum"><span>Net a day <small>(estimated)</small></span><b class="${b.net < 0 ? 'hot' : ''}">${b.net >= 0 ? '+' : ''}${money(b.net)}</b></div>
+      <div class="ec-row"><span>Name on the street</span><b>${esc(lvl.name)} (${Math.round(fam.rep)})</b></div>
+      <div class="ec-row"><span>Heat${hot && hot.heat >= 1 ? ` · ${esc(hot.name.split(' ')[0])}` : ''}</span><b class="${heat >= 50 ? 'hot' : ''}">${Math.round(heat)}${heat >= 50 ? ' · hunted' : ''}</b></div>
+      <button class="mb" data-a="ovtab" data-v="biz">The books in Overview ▸</button>`);
   }
 
   private status(u: Unit, v: ViewState): string {
@@ -1438,45 +1746,70 @@ export class Game {
     let items = '';
     let moreItems = '';
     let label = '';
+    // at most four buttons in the row, "More" included; everything else lives in the menu above it
     if (this.selVehicle >= 0) {
       const c = v.vehicles.find((x) => x.id === this.selVehicle);
       if (c) {
         const def = VEHICLES[c.model];
-        label = `🚗 ${esc(c.name)} · ${c.seats.length}/${def.seats}${def.cargo ? ` · ${c.cargo}/${def.cargo} crates` : ''}`;
-        items = `<button class="cb ${c.driveBy ? 'on' : ''}" data-a="driveBy" data-v="${c.driveBy ? 0 : 1}" title="Passengers shoot from the windows">Drive-by</button>
-          <button class="cb" data-a="exit" title="Everyone out">Out</button>
-          ${c.route ? '<button class="cb" data-a="stopRoute">Stop route</button>' : '<button class="cb" data-a="route" title="Loop between a distillery or pier and a speakeasy">Route…</button>'}
-          <button class="cb x" data-a="none" title="Deselect (Esc)" aria-label="Deselect">×</button>`;
+        const aboard = c.seats.length > 0;
+        label = `${esc(c.name)} · ${c.seats.length}/${def.seats}${def.cargo ? ` · ${c.cargo}/${def.cargo} crates` : ''}${c.route ? ' · on route' : ''}`;
+        const boardOrExit = aboard ? '<button class="cb" data-a="exit" title="Everyone out">Out</button>' : '<button class="cb" data-a="boardNear" title="The nearest free hand gets in and drives">Board</button>';
+        if (def.cargo) {
+          items = `<button class="cb ${this.mode === 'load' ? 'on' : ''}" data-a="loadMode" title="Tap a distillery, pier or landing to load crates">Load</button>
+            <button class="cb ${this.mode === 'unload' ? 'on' : ''}" data-a="unloadMode" title="Tap one of your speakeasies to unload">Deliver</button>
+            ${c.route ? '<button class="cb on" data-a="stopRoute" title="Stop the supply route">Route ■</button>' : `<button class="cb ${this.mode === 'routeFrom' || this.mode === 'routeTo' ? 'on' : ''}" data-a="route" title="Loop between a distillery or pier and a speakeasy">Route…</button>`}
+            <button class="cb ${this.moreOpen ? 'on' : ''}" data-a="more" title="Drive, board or get out, drive-by, find it">More</button>`;
+          moreItems = `<button class="mb" data-a="locateCar">Locate<small>Show the ${esc(def.name)} on the map</small></button>
+            <button class="mb" data-a="driveMode">Drive…<small>Tap the street to drive there</small></button>
+            ${aboard ? '<button class="mb" data-a="exit">Everyone out</button>' : '<button class="mb" data-a="boardNear">Board<small>The nearest free hand gets in</small></button>'}
+            <button class="mb ${c.driveBy ? 'on' : ''}" data-a="driveBy" data-v="${c.driveBy ? 0 : 1}">Drive-by ${c.driveBy ? 'ON' : 'OFF'}<small>Passengers shoot from the windows</small></button>
+            <button class="mb" data-a="none">Deselect</button>`;
+        } else {
+          items = `<button class="cb ${this.mode === 'drive' ? 'on' : ''}" data-a="driveMode" title="Tap the street to drive there">Drive</button>
+            ${boardOrExit}
+            <button class="cb" data-a="locateCar" title="Show it on the map">Locate</button>
+            <button class="cb ${this.moreOpen ? 'on' : ''}" data-a="more" title="Drive-by, route, deselect">More</button>`;
+          moreItems = `<button class="mb ${c.driveBy ? 'on' : ''}" data-a="driveBy" data-v="${c.driveBy ? 0 : 1}">Drive-by ${c.driveBy ? 'ON' : 'OFF'}<small>Passengers shoot from the windows</small></button>
+            ${c.route ? '<button class="mb" data-a="stopRoute">Stop the route</button>' : ''}
+            <button class="mb" data-a="none">Deselect</button>`;
+        }
       }
     } else {
       const us = this.selectedUnits();
       if (!us.length) {
-        label = this.ordersGiven < 2 && !this.sel.size ? 'Tap a portrait to give orders' : '';
-        items = `<button class="cb" data-a="all" title="Select the whole crew (A)">All</button><button class="cb ${this.mode === 'box' ? 'on' : ''}" data-a="box" title="Drag a box to select">Box</button><button class="cb" data-a="hero" title="Find the boss (H)">Boss</button>`;
+        label = this.ordersGiven < 2 && !this.sel.size && !this.multi && !store.getItem('bg-tutorial-done') ? 'Tap a portrait to give orders' : this.multi ? 'Multi-select: tap people to add them' : '';
+        items = `<button class="cb" data-a="all" title="Select the whole crew (A)">All</button><button class="cb ${this.mode === 'box' ? 'on' : ''}" data-a="box" title="Drag a box to select">Box</button><button class="cb" data-a="hero" title="Find the boss (H)">Boss</button><button class="cb ${this.moreOpen ? 'on' : ''}" data-a="more" title="Saved groups and multi-select">Groups</button>`;
+        moreItems = this.groupsMenu(v, false);
       } else {
         const stance = us.every((u) => u.stance === us[0].stance) ? us[0].stance : '';
         const retreat = us.every((u) => u.retreat);
-        label = us.length === 1 ? `${esc(us[0].name)} · L${us[0].level} · ${WEAPONS[us[0].weapon].name}` : `${us.length} selected`;
-        items = `<div class="seg">${STANCES.map((s) => `<button class="${stance === s.k ? 'on' : ''}" data-a="stance" data-v="${s.k}" title="${esc(s.hint)}" aria-label="${s.label}"><span class="lbl">${s.label}</span></button>`).join('')}</div>
-          <button class="cb ${retreat ? 'on' : ''}" data-a="retreat" data-v="${retreat ? 0 : 1}" title="Fall back to the nearest of our buildings below 30% health">Flee</button>
-          <button class="cb ${this.moreOpen ? 'on' : ''}" data-a="more" title="Patrol, guard, tail, kidnap, squads">More</button>
-          <button class="cb x" data-a="none" title="Deselect (Esc)" aria-label="Deselect">×</button>`;
+        const st = STANCES.find((x) => x.k === stance);
+        // one person: the portrait already says who; several: how many, and the way back to one
+        label = us.length > 1 || this.multi ? `${us.length} selected${this.multi ? ' · multi' : ''} <button class="lbl-btn" data-a="single">Just one</button>` : '';
+        items = `<button class="cb ${this.stanceOpen ? 'on' : ''}" data-a="stanceMenu" title="Passive, Defend, Attack, Flee">${st ? st.label : 'Stance'}${retreat ? ' · Flee' : ''}</button>
+          <button class="cb ${this.mode === 'guard' ? 'on' : ''}" data-a="guardHere" title="Hold a spot or a door">Guard</button>
+          <button class="cb ${this.mode === 'patrol' ? 'on' : ''}" data-a="patrol" title="Walk a loop between spots you tap">Patrol</button>
+          <button class="cb ${this.moreOpen && !this.stanceOpen ? 'on' : ''}" data-a="more" title="Tail, kidnap, squads, groups">More</button>`;
         const lead = us.slice().sort((a, b) => (b.hero ? 99 : b.level) - (a.hero ? 99 : a.level))[0];
         let squad = '';
         if (us.length >= 2 && lead && (lead.level >= 2 || lead.hero) && us.some((u) => u.id !== lead.id && u.leader !== lead.id)) squad = `<button class="mb" data-a="squad" data-id="${lead.id}">👑 Squad under ${esc(lead.name.split(' ')[0])}<small>The others follow and fight alongside</small></button>`;
         else if (us.some((u) => u.leader >= 0)) squad = `<button class="mb" data-a="unsquad">Leave squad<small>They work on their own again</small></button>`;
-        moreItems = `<button class="mb" data-a="patrol">Patrol…<small>Walk a loop between spots you tap</small></button>
-          <button class="mb" data-a="guardHere">Guard…<small>Hold a spot or a door</small></button>
-          <button class="mb" data-a="tail">Tail…<small>Shadow a rival unseen</small></button>
+        if (this.stanceOpen) {
+          moreItems = `<div class="seg">${STANCES.map((x) => `<button class="${stance === x.k ? 'on' : ''}" data-a="stance" data-v="${x.k}" title="${esc(x.hint)}" aria-label="${x.label}"><span class="lbl">${x.label}</span></button>`).join('')}</div>
+            <button class="mb ${retreat ? 'on' : ''}" data-a="retreat" data-v="${retreat ? 0 : 1}">Flee when hurt ${retreat ? 'ON' : 'OFF'}<small>Fall back to the nearest of our buildings below 30% health</small></button>
+            ${STANCES.map((x) => `<p class="mb-note"><b>${x.label}</b>: ${esc(x.hint)}</p>`).join('')}`;
+        } else moreItems = `<button class="mb" data-a="tail">Tail…<small>Shadow a rival unseen</small></button>
           <button class="mb" data-a="kidnap">Kidnap…<small>Grab a rival; a car must be close</small></button>
           ${squad}
+          ${this.groupsMenu(v, true)}
+          <button class="mb" data-a="details" data-id="${us[0].id}">${us.length > 1 ? 'Details: ' + esc(us[0].name.split(' ')[0]) : 'Details'}<small>What they are doing, skills, wage</small></button>
           <button class="mb" data-a="all">Select everyone</button>
-          <button class="mb ${this.multi ? 'on' : ''}" data-a="multi">Multi-select ${this.multi ? 'ON' : 'OFF'}<small>Taps add people instead of switching</small></button>
-          <button class="mb" data-a="hero">Find the boss</button>`;
+          <button class="mb" data-a="hero">Find the boss</button>
+          <button class="mb" data-a="none">Deselect</button>`;
       }
     }
     setHtml(bar, `${label ? `<div class="ctx-label">${label}</div>` : ''}<div class="ctx-row">${items}</div>`);
-    if (!moreItems) this.moreOpen = false;
+    if (!moreItems) { this.moreOpen = false; this.stanceOpen = false; }
     setHtml(more, this.moreOpen ? moreItems : '');
     more.classList.toggle('show', this.moreOpen);
   }

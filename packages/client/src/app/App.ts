@@ -82,7 +82,9 @@ export class App {
   saveCity(checkpoint = false): string {
     const w = this.world;
     if (!w) return '';
-    const data = JSON.stringify(citySave(w, this.game?.cameraState()));
+    // the player's groups (and a paused plan) belong to this campaign; kept while no game screen is open
+    if (this.game) this.ui = this.game.uiState();
+    const data = JSON.stringify(citySave(w, this.game?.cameraState(), this.ui));
     const ok = store.trySet(CITY_KEY, data) && (!checkpoint || store.trySet(CHECKPOINT_KEY, data));
     if (!ok) {
       if (!this.saveTrouble) { this.saveTrouble = true; this.game?.toast('The browser storage is full. Your last good save is kept; free some space to save again.', true); }
@@ -91,9 +93,12 @@ export class App {
     this.saveTrouble = false;
     return `Saved (${citySave(w).when}).`;
   }
+  /** The player's UI arrangements of the loaded campaign (see Game.uiState). */
+  private ui: unknown = undefined;
   private readCity(key = CITY_KEY): World | null {
     const raw = readJson<CitySave>(key);
     if (!raw || raw.v !== 2) return null;
+    this.ui = raw.ui;
     try { return loadCity(raw); } catch (e) { console.warn('city save rejected', e); return null; }
   }
 
@@ -192,6 +197,7 @@ export class App {
     if (!old) return this.title();
     try {
       const { world, notes } = migrateV1(old);
+      this.ui = undefined;
       this.world = world;
       this.saveCity(true);
       void notice(`Your campaign has moved into the new, single Port Halloran. ${notes.join(' ')} The old save is kept untouched.`).then(() => this.route());
@@ -245,6 +251,7 @@ export class App {
         const prev = this.readCity();
         if (prev?.s.camp && prev.s.camp.settled.length && !prev.s.camp.fame) { this.world = prev; this.recordFame(false); }
         store.removeItem(CHECKPOINT_KEY);
+        this.ui = undefined;
         this.world = newCity(Date.now() % 1e9, d, first, fam, devRules());
         this.saveCity();
         this.intro();
@@ -372,7 +379,7 @@ export class App {
       title: `Chapter ${c.num}: ${c.title}`, subtitle: DISTRICTS[districtOfChapter(c.id)].name, tip: c.tip, quitLabel: 'Save & quit',
       onSave: () => (w.s.result ? '' : this.saveCity()),
       names: (t: string) => personalize(t, names),
-      city: { reveal: typeof reveal === 'number' && reveal >= 0 ? reveal : undefined, cam: reveal === false ? saved?.cam : undefined, advance: () => canAdvance(w) },
+      city: { reveal: typeof reveal === 'number' && reveal >= 0 ? reveal : undefined, cam: reveal === false ? saved?.cam : undefined, advance: () => canAdvance(w), ui: this.ui },
       onQuit: () => { if (!w.s.result) this.saveCity(); stopAutosave(); this.game?.destroy(); this.game = null; this.world = null; this.title(); },
       onEnd: (won, text) => {
         stopAutosave();

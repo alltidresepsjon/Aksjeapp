@@ -10,6 +10,9 @@ export interface InputHandlers {
   boxPreview?(r: { x0: number; y0: number; x1: number; y1: number } | null): void;
 }
 
+/** Movement before a touch is a drag (CSS pixels), and the time before it is a hold (ms). */
+const SLOP = 10, HOLD = 450;
+
 export class Input {
   private pts = new Map<number, { x: number; y: number; sx: number; sy: number; t: number }>();
   private dragging = false;
@@ -29,6 +32,10 @@ export class Input {
     on('pointermove', (e) => this.move(e));
     on('pointerup', (e) => this.up(e));
     on('pointercancel', (e) => { this.pts.delete(e.pointerId); this.reset(); });
+    // the window loses focus mid-gesture (a call, a notification): forget the fingers, give no order
+    const blur = () => { this.pts.clear(); this.reset(); };
+    addEventListener('blur', blur);
+    this.off.push(() => removeEventListener('blur', blur));
     on('wheel', (e) => { e.preventDefault(); this.h.zoom(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); }, { passive: false });
   }
   private local(e: PointerEvent) { const r = this.el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
@@ -52,7 +59,7 @@ export class Input {
     if (e.pointerType !== 'mouse') {
       this.longTimer = window.setTimeout(() => {
         if (!this.dragging && this.pts.size === 1 && !this.boxing) { this.longFired = true; const q = this.pts.values().next().value!; this.h.secondary(q.x, q.y); navigator.vibrate?.(15); }
-      }, 480);
+      }, HOLD);
     }
   }
   private move(e: PointerEvent) {
@@ -69,7 +76,7 @@ export class Input {
       this.h.pan(dx / 2, dy / 2);
       return;
     }
-    if (!this.dragging && Math.hypot(p.x - q.sx, p.y - q.sy) > 9) { this.dragging = true; clearTimeout(this.longTimer); }
+    if (!this.dragging && Math.hypot(p.x - q.sx, p.y - q.sy) > SLOP) { this.dragging = true; clearTimeout(this.longTimer); }
     if (!this.dragging) return;
     if (this.boxing) this.h.boxPreview?.({ x0: q.sx, y0: q.sy, x1: p.x, y1: p.y });
     else this.h.pan(dx, dy);
