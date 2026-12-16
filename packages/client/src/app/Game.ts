@@ -15,7 +15,7 @@ import {
   type Act, type Building, type Command, type GameEvent, type Objective, type Racket, type Stance, type StatKey, type Unit, type Vehicle, type ViewState, type WeaponId,
 } from '@bg/shared';
 import { WorldRenderer, type Hit } from '../render/WorldRenderer';
-import { Minimap } from '../render/Minimap';
+import { MAP_LAYERS, Minimap, type MapLayer } from '../render/Minimap';
 import { Input } from '../input/Input';
 import { loadArtPack } from '../render/artPack';
 import { audio } from '../audio/Audio';
@@ -145,7 +145,7 @@ export class Game {
         <div id="modehint"></div>
         <div id="boxsel"></div>
         <div id="bottom">
-        <div id="mm"><div id="mmhost"></div><div class="mmbtns"><button data-mm="city" title="City map (M)">Map</button><button data-z="in" title="Zoom in (+)" aria-label="Zoom in">+</button><button data-z="out" title="Zoom out (−)" aria-label="Zoom out">−</button><button data-mm="fold" class="fold" title="Fold the minimap" aria-label="Fold">◂</button></div></div>
+        <div id="mm"><div id="mmhost"></div><div class="mmbtns"><button data-mm="city" title="City map (M)">Map</button><button data-z="in" title="Zoom in (+): Empire, Tactical, Street" aria-label="Zoom in">+</button><button data-z="out" title="Zoom out (−): Street, Tactical, Empire" aria-label="Zoom out">−</button><button data-mm="fold" class="fold" title="Fold the minimap" aria-label="Fold">◂</button></div><span id="zl" aria-live="polite"></span></div>
         <div class="stripwrap"><div id="strip"></div><button id="strip-more" class="strip-more" aria-label="More people and cars">›</button></div>
         <div id="ctx"></div>
         </div>
@@ -183,7 +183,7 @@ export class Game {
     // a small screen starts with the minimap folded
     // on a phone the portraits need the room more than the minimap does; the Map button stays
     this.mmOpen = innerWidth >= 900 || (innerWidth >= 640 && innerHeight >= 600);
-    this.minimap = new Minimap(this.sess.map, this.sess, this.renderer, $('#mmhost', this.root), { width: this.mmWidth() });
+    this.minimap = new Minimap(this.sess.map, this.sess, this.renderer, $('#mmhost', this.root), { width: this.mmWidth(), onDouble: (x, y) => this.openCityMap({ x, y }) });
     this.renderer.onEvent = (e, vis) => this.onEvent(e, vis);
     this.input = new Input(this.app.canvas, {
       tap: (x, y, m) => this.onTap(x, y, m.shift),
@@ -219,7 +219,7 @@ export class Game {
     const w = this.mmWidth();
     if (this.minimap && parseInt(this.minimap.cv.style.width) !== w) {
       this.minimap.destroy();
-      this.minimap = new Minimap(this.sess.map, this.sess, this.renderer, $('#mmhost', this.root), { width: w });
+      this.minimap = new Minimap(this.sess.map, this.sess, this.renderer, $('#mmhost', this.root), { width: w, onDouble: (x, y) => this.openCityMap({ x, y }) });
     }
     const upright = touchUi() && innerHeight > innerWidth * 1.05;
     this.root.classList.toggle('upright', upright);
@@ -845,7 +845,12 @@ export class Game {
     const z = this.renderer.zoom;
     const next = dir > 0 ? steps.find((s) => s > z * 1.04) ?? Z.near : [...steps].reverse().find((s) => s < z / 1.04) ?? Z.overview;
     this.renderer.zoomAt(next / z, this.app.screen.width / 2, this.app.screen.height / 2);
+    const name = next === Z.overview ? 'Empire' : next === Z.normal ? 'Tactical' : 'Street';
+    const zl = $('#zl', this.root);
+    zl.textContent = name; zl.classList.add('show');
+    clearTimeout(this.zlTimer); this.zlTimer = window.setTimeout(() => zl.classList.remove('show'), 1400);
   }
+  private zlTimer = 0;
   private togglePause() {
     if (this.sess.paused) this.runPlan();
     this.sess.togglePause();
@@ -1241,6 +1246,25 @@ export class Game {
       case 'hostage': this.cmd({ c: 'hostage', unit: id, what: t.dataset.v as 'interrogate' }); return;
       case 'closeCard': this.selBuilding = -1; break;
       case 'cardMore': this.cardMore = !this.cardMore; break;
+      case 'mapLayer': {
+        this.mapLayer = (t.dataset.v as MapLayer) ?? 'territory';
+        if (this.bigMap) {
+          this.bigMap.layer = this.mapLayer as MapLayer; this.bigMap.targets = this.missionSpots(); this.bigMap.update(0, true);
+          $$('#overlay .cm-layers button', this.root).forEach((x) => x.classList.toggle('on', x.dataset.v === this.mapLayer));
+          const lg = $('#overlay .cm-legend', this.root); if (lg) lg.textContent = MAP_LAYERS.find((l) => l.k === this.mapLayer)?.legend ?? '';
+        }
+        return;
+      }
+      case 'mapShow': {
+        const p = this.pickAt; if (!p) return;
+        const v = this.sess.view();
+        if (p.key[0] === 'u') { const id = +p.key.slice(1); const u = v.units.find((q) => q.id === id); if (u && u.fam === this.sess.fam) { this.sel.clear(); this.sel.add(id); this.selVehicle = -1; this.showSelected(); } }
+        else if (p.key[0] === 'v') { const id = +p.key.slice(1); if (v.vehicles.find((q) => q.id === id)?.fam === this.sess.fam) { this.selVehicle = id; this.sel.clear(); } }
+        else if (p.key[0] === 'b') { this.selBuilding = +p.key.slice(1); this.cardMore = false; }
+        this.renderer.centerOnTile(p.x, p.y);
+        this.closeOverlay();
+        return;
+      }
       case 'locateB': { const b = this.sess.view().buildings[this.selBuilding]; if (b) this.renderer.centerOnTile(b.door.x, b.door.y); return; }
       case 'walk': { const b = v.buildings[this.selBuilding]; if (b) void this.orderPeople((ids) => ({ c: 'move', units: ids, x: b.door.x, y: b.door.y })); this.selBuilding = -1; break; }
       case 'close': this.closeOverlay(); break;
@@ -1291,13 +1315,47 @@ export class Game {
     $('#overlay', this.root).className = 'ov-open';
     this.overview(this.sess.view());
   }
-  private openCityMap() {
+  private openCityMap(at?: { x: number; y: number }) {
     this.ov = '';
-    const W = Math.min(innerWidth - 24, (innerHeight - 70) * 2, 1100);
-    this.openOverlay(`<div class="citymap"><div class="cm-head"><b>Port Halloran</b><span class="mute">Tap a place to look there</span><button class="mini" data-a="mmPin">${this.mmOpen ? 'Hide minimap' : 'Show minimap'}</button><button class="x" data-a="close" aria-label="Close">×</button></div><div class="cm-host"></div></div>`);
-    this.bigMap = new Minimap(this.sess.map, this.sess, this.renderer, $('.cm-host', this.root), { width: W, labels: true, onJump: () => this.closeOverlay() });
+    const W = Math.min(innerWidth - 24, (innerHeight - 140) * 2, 1100);
+    const layer = (MAP_LAYERS.some((l) => l.k === this.mapLayer) ? this.mapLayer : 'territory') as MapLayer;
+    this.openOverlay(`<div class="citymap"><div class="cm-head"><b>Port Halloran</b><span class="mute">Tap a place to see what is there</span><button class="mini" data-a="mmPin">${this.mmOpen ? 'Hide minimap' : 'Show minimap'}</button><button class="x" data-a="close" aria-label="Close">×</button></div>
+      <div class="cm-layers">${MAP_LAYERS.map((l) => `<button class="${l.k === layer ? 'on' : ''}" data-a="mapLayer" data-v="${l.k}">${l.label}</button>`).join('')}</div>
+      <p class="cm-legend">${esc(MAP_LAYERS.find((l) => l.k === layer)!.legend)}</p><div class="cm-host"><div class="cm-pick"></div></div></div>`);
+    this.bigMap = new Minimap(this.sess.map, this.sess, this.renderer, $('.cm-host', this.root), { width: W, labels: true, onJump: () => this.closeOverlay(), onPick: (x, y) => this.mapPick(x, y) });
+    this.bigMap.layer = layer;
+    this.bigMap.mark = at ?? null;
+    this.bigMap.targets = this.missionSpots();
     this.bigMap.update(0, true);
+    if (at) this.mapPick(at.x, at.y);
   }
+  private missionSpots() {
+    const v = this.sess.view();
+    return v.objectives.filter((o) => !o.done).map((o) => this.goalTarget(o, v)).filter((t): t is { x: number; y: number } => !!t);
+  }
+  /** A tap on the big map: what is there, and a way to go and look. */
+  private mapPick(x: number, y: number) {
+    const v = this.sess.view();
+    const box = $('#overlay .cm-pick', this.root);
+    if (!box || !this.bigMap) return;
+    this.bigMap.mark = { x, y }; this.bigMap.update(0, true);
+    const vis = this.sess.vis();
+    const seen = (px: number, py: number) => !vis || vis[Math.floor(py) * this.sess.map.w + Math.floor(px)] === 1;
+    const near = <T extends { x: number; y: number }>(list: T[]) => list.map((o) => ({ o, d: Math.hypot(o.x - x, o.y - y) })).filter((e) => e.d < 2.2).sort((a, c) => a.d - c.d)[0]?.o;
+    const u = near(v.units.filter((q) => (q.loc === 'street' || q.loc === 'car') && (q.fam === this.sess.fam || seen(q.x, q.y))));
+    const car = near(v.vehicles.filter((q) => !q.dead && (q.fam === this.sess.fam || seen(q.x, q.y))));
+    const b = v.buildings.find((q) => x >= q.x && x < q.x + q.size && y >= q.y && y < q.y + q.size);
+    const open = v.open ?? -1, d = this.sess.map.blockDistrict?.[Math.floor(y / PERIOD) * this.sess.map.bw + Math.floor(x / PERIOD)] ?? -1;
+    const district = d >= 0 ? this.sess.map.districts[d] ?? DISTRICTS[d]?.name ?? '' : '';
+    let head = '', sub = '', key = '';
+    if (u) { head = u.name; sub = `${u.fam === this.sess.fam ? this.pstat(u, v).why : v.families[u.fam]?.name ?? (u.cop ? 'Police' : '')}`; key = `u${u.id}`; }
+    else if (car) { head = VEHICLES[car.model].name; sub = car.fam === this.sess.fam ? `${car.cargo ?? 0} crates${car.route ? ' · on a route' : ''}` : v.families[car.fam]?.name ?? ''; key = `v${car.id}`; }
+    else if (b) { head = b.name; sub = `${b.street}${b.owner ? ' · ' + (v.families[b.owner]?.name ?? '') : ''}${BTYPES[b.type]?.income && b.owner === this.sess.fam ? ` · ${money(buildingPerDay(b))}/day` : ''}`; key = `b${b.id}`; }
+    else { head = district || 'The street'; sub = d >= 0 && open !== -1 && !((open >> d) & 1) ? 'Not open yet' : ''; key = 't'; }
+    this.pickAt = { x, y, key };
+    setHtml(box, `<div><b>${esc(head)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div><button class="btn gold" data-a="mapShow">Show on map</button>`);
+  }
+  private pickAt: { x: number; y: number; key: string } | null = null;
 
   /** The overview: crew, businesses, the Herald and the goals, in one place. */
   private overview(v: ViewState) {
@@ -1334,6 +1392,7 @@ export class Game {
     r.style.setProperty('--row-h', Math.max($('#bottom', r).offsetHeight, 48) + 'px');
     r.style.setProperty('--top-h', Math.max(($('#hud .hr', r) as HTMLElement).offsetHeight, 36) + 'px');
     r.style.setProperty('--goalw', '0px');
+    this.renderer.insetT = ($('#hud .hr', r) as HTMLElement).offsetHeight + 8; this.renderer.insetB = $('#bottom', r).offsetHeight + 8;
     strip.classList.toggle('more-r', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 2);
     strip.classList.toggle('more-l', strip.scrollLeft > 2);
     this.stripArrow();

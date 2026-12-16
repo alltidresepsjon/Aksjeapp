@@ -831,3 +831,25 @@ button, [data-a], [data-card], [data-tab] { touch-action: manipulation; -webkit-
 @media (max-height: 360px) { .ui2 #plan ol { max-height: 36px; } .ui2.planning #paused { width: 280px; } }
 /* More sits in the card's row of actions (at most four), same button */
 .ui2 #card .acts .more-btn { width: auto; margin-top: 0; }
+/* zoom level name, shown for a moment next to the minimap buttons */
+.ui2 #zl { position: absolute; left: 100%; bottom: 4px; margin-left: 6px; padding: 2px 8px; border-radius: 8px; background: var(--pet); border: 1px solid var(--brass); color: var(--gold); font-size: 12px; font-weight: 700; white-space: nowrap; opacity: 0; transition: opacity .2s; pointer-events: none; }
+.ui2 #zl.show { opacity: 1; }
+.ui2 #mm { position: relative; }
+/* the city map: one layer at a time, a legend, and what a tap found */
+.ui2 .cm-layers { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 4px 4px; }
+.ui2 .cm-legend { margin: 0 4px 4px; font-size: 12px; color: #cbbf9f; }
+.ui2 .cm-pick { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px; min-height: 0; }
+.ui2 .cm-pick:empty { display: none; }
+.ui2 .cm-pick b { color: var(--gold); display: block; }
+.ui2 .cm-pick small { color: #cbbf9f; font-size: 12px; }
+/* the layer tabs reuse the overview's tab look */
+.ui2 .cm-layers { overflow-x: auto; flex-wrap: nowrap; }
+.ui2 .cm-layers button { min-height: 40px; padding: 0 12px; font-weight: 800; font-size: 13px; letter-spacing: .6px; text-transform: uppercase; color: #b8ad95; border-bottom: 2px solid transparent; white-space: nowrap; background: none; }
+.ui2 .cm-layers button.on { color: var(--gold); border-bottom-color: var(--gold); }
+.ui2 .cm-host { position: relative; }
+.ui2 .cm-host .cm-pick { position: absolute; left: 6px; right: 6px; bottom: 6px; background: var(--pet); border: 1px solid var(--brass); border-radius: 10px; padding: 4px 6px 4px 10px; }
+.ui2 .cm-head { padding-bottom: 0; }
+.ui2 .cm-legend { margin-bottom: 2px; }
+@media (max-height: 460px) { .ui2 .cm-head .mute { display: none; } .ui2 .cm-layers button { min-height: 36px; } }
+/* the diamond leaves the top left corner empty: the summary sits there */
+.ui2 .cm-host .cm-pick { right: auto; bottom: auto; top: 6px; max-width: 46%; flex-wrap: wrap; }

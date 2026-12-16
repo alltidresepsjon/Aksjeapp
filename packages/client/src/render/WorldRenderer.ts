@@ -394,7 +394,10 @@ export class WorldRenderer {
     this.root.scale.set(this.zoom);
     this.root.position.set(sw / 2 - this.camX * this.zoom, sh / 2 - this.camY * this.zoom);
   }
-  centerOnTile(x: number, y: number) { const p = toScreen(x, y); this.setCamera(p.x, p.y); }
+  /** Screen space taken by panels at the top and bottom: "centre" means the middle of the map between them. */
+  insetT = 0;
+  insetB = 0;
+  centerOnTile(x: number, y: number) { const p = toScreen(x, y); this.setCamera(p.x, p.y + (this.insetB - this.insetT) / 2 / this.zoom); }
   panBy(dx: number, dy: number) { if (this.tween) this.stopGlide(); this.setCamera(this.camX - dx / this.zoom, this.camY - dy / this.zoom); }
   zoomAt(factor: number, sx: number, sy: number) {
     if (this.tween) this.stopGlide();
