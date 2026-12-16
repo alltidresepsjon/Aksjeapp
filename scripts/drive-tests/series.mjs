@@ -7,7 +7,7 @@ const [url = 'http://localhost:8790', out = 'screenshots/drive', frames = '60'] 
 mkdirSync(out, { recursive: true });
 const save = readFileSync('docs/testlagring/ui8.json', 'utf8');
 const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
-await ctx.addInitScript(([s]) => { if (!sessionStorage.getItem('x')) { sessionStorage.setItem('x', '1'); localStorage.clear(); localStorage.setItem('bg-tutorial-done', '1'); localStorage.setItem('bg-city-v2', s); localStorage.setItem('bg-calm', '1'); } }, [save]);
+await ctx.addInitScript(([s, dbg]) => { if (!sessionStorage.getItem('x')) { sessionStorage.setItem('x', '1'); localStorage.clear(); localStorage.setItem('bg-tutorial-done', '1'); localStorage.setItem('bg-city-v2', s); localStorage.setItem('bg-calm', '1'); if (dbg) localStorage.setItem('bg-debug-drive', '1'); } }, [save, process.env.DEBUG === '1']);
 const p = await ctx.newPage(); p.on('pageerror', (e) => console.log('ERR', e.message));
 await p.goto(url); await p.waitForSelector('[data-go="continue"]', { timeout: 90000 }); await p.tap('[data-go="continue"]'); await p.waitForSelector('#view canvas'); await p.waitForTimeout(2500);
 const setup = await p.evaluate(() => {
