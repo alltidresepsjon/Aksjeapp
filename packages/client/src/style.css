@@ -795,3 +795,39 @@ button, [data-a], [data-card], [data-tab] { touch-action: manipulation; -webkit-
 .ui2 #bottom, .ui2 .stripwrap { pointer-events: none; }
 .ui2 #bottom > *:not(.stripwrap), .ui2 #strip, .ui2 #strip-more { pointer-events: auto; }
 .ui2 #strip { width: fit-content; }
+/* the tactical pause: the plan sits in the paused box; the map stays free around it */
+.ui2.planning #paused { padding: 6px 12px 8px; }
+.ui2.planning #paused b { font-size: 18px; }
+.ui2 #plan:empty { display: none; }
+.ui2 #plan ol { list-style: none; margin: 4px 0; padding: 0; max-height: 96px; overflow-y: auto; text-align: left; }
+.ui2 #plan li { display: flex; align-items: center; gap: 6px; justify-content: space-between; font-size: 12px; color: #d8cfb8; padding: 1px 0; }
+.ui2 #plan li b { color: var(--gold); }
+.ui2 #plan li .mini { min-width: 32px; }
+.ui2 #plan .pl-sum { font-size: 12px; color: #d8cfb8; margin: 2px 0 4px; }
+.ui2 #plan .pl-btns { display: flex; gap: 6px; justify-content: center; margin-bottom: 6px; }
+@media (max-height: 460px) { .ui2 #plan ol { max-height: 60px; } .ui2.planning #paused .btn { min-height: 40px; padding: 4px 16px; } }
+/* while planning, the paused box moves to the left edge and keeps the middle of the map free */
+.ui2.planning #paused { left: calc(var(--safe-l, 0px) + 8px); transform: none; width: 250px; max-width: 42vw; text-align: left; display: none; }
+.ui2.planning #paused.show { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.ui2.planning #paused > b { flex: 1 1 auto; font-size: 16px; letter-spacing: 2px; }
+.ui2.planning #paused > .btn { order: 2; min-height: 40px; padding: 4px 14px; }
+.ui2.planning #paused #plan { order: 3; flex: 1 1 100%; }
+.ui2.planning #paused-why { flex: 1 1 100%; order: 1; }
+.ui2 #plan ol { max-height: 112px; }
+.ui2 #plan li { min-height: 36px; }
+.ui2 #plan li span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui2 #plan .pl-btns { justify-content: flex-start; margin: 0; }
+@media (max-height: 460px) { .ui2 #plan ol { max-height: 76px; } }
+.ui2.planning #paused #plan { min-width: 0; max-width: 100%; }
+.ui2 #plan ol { overflow-x: hidden; }
+.ui2 #paused #plan li span { margin: 0; display: block; }
+.ui2 #plan .pl-sum { margin: 2px 0; }
+.ui2.planning #paused { max-height: calc(100% - var(--safe-t, 0px) - var(--top-h, 48px) - var(--row-h, 80px) - 30px); overflow-y: auto; }
+.ui2 #plan { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.ui2 #plan ol { flex: 1 1 100%; }
+.ui2 #plan .pl-sum { flex: 1 1 auto; }
+@media (max-height: 460px) { .ui2 #plan ol { max-height: 72px; } .ui2 #plan li { min-height: 34px; } }
+.ui2 #plan .pl-sum { flex: 1 1 0; min-width: 0; }
+@media (max-height: 360px) { .ui2 #plan ol { max-height: 36px; } .ui2.planning #paused { width: 280px; } }
+/* More sits in the card's row of actions (at most four), same button */
+.ui2 #card .acts .more-btn { width: auto; margin-top: 0; }

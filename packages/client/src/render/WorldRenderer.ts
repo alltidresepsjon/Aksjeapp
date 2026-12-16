@@ -101,6 +101,8 @@ export class WorldRenderer {
   private bars = new Graphics();
   private texts: Text[] = [];
   private textUsed = 0;
+  /** Orders waiting in the tactical pause, drawn as numbered lines (set by the game screen). */
+  planMarks: { x0: number; y0: number; x1: number; y1: number; n: number }[] = [];
   private floats: { t: Text; life: number; x: number; y: number }[] = [];
   private buildings = new Map<number, BSprite>();
   private units = new Map<number, USprite>();
@@ -1352,6 +1354,19 @@ export class WorldRenderer {
     if (this.selectedVehicle >= 0) {
       const vs = this.vehicles.get(this.selectedVehicle);
       if (vs) fg.ellipse(vs.root.x, vs.root.y, 22, 11).stroke({ width: 2, color: 0xffffff, alpha: 0.9 });
+    }
+    // the tactical plan: a dashed gold line from who to where, and the order's number at the end
+    for (const m of this.planMarks) {
+      const a = toScreen(m.x0, m.y0), b = toScreen(m.x1, m.y1);
+      const len = Math.hypot(b.x - a.x, b.y - a.y), dash = 7 * inv;
+      for (let d = 0; d < len; d += dash * 2) {
+        const t0 = d / len, t1 = Math.min(1, (d + dash) / len);
+        g.moveTo(a.x + (b.x - a.x) * t0, a.y + (b.y - a.y) * t0).lineTo(a.x + (b.x - a.x) * t1, a.y + (b.y - a.y) * t1);
+      }
+      g.stroke({ width: 2 * inv, color: 0xd8b25a, alpha: 0.9 });
+      g.circle(b.x, b.y, 8 * inv).fill({ color: 0x14241f, alpha: 0.9 }).stroke({ width: 1.5 * inv, color: 0xd8b25a });
+      const t = this.text(this.textUsed++);
+      t.visible = true; t.text = String(m.n); t.position.set(b.x, b.y - 7 * inv); t.scale.set(inv); t.style.fill = 0xffd36b;
     }
     for (let i = this.textUsed; i < this.texts.length; i++) this.texts[i].visible = false;
   }
