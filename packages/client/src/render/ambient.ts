@@ -73,10 +73,14 @@ export class Ambient {
       }
     }
   }
+  /** Calm city: a third of the passers-by and traffic (weaker phones, or the player asks for less movement). */
+  calm = false;
+  active(w: Walker) { return !this.calm || w.id % 3 === 0; }
   update(dt: number, hour: number, cars: CarObstacle[] = []) {
     const night = nightFactor(hour);
     const traffic: CarObstacle[] = [...cars, ...this.walkers.filter((w) => w.car).map((w) => ({ id: w.id, x: w.x, y: w.y, face: w.dir, moving: w.path.length > 0 }))];
     for (const w of this.walkers) {
+      if (!this.active(w)) continue;
       if (w.panic > 0) w.panic -= dt;
       w.moving = false;
       if (!w.path.length) {

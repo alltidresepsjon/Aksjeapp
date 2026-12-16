@@ -49,7 +49,7 @@ console.log('ap', ap);
 ok('10 auto-pause off by default, works when on', !ap.def.critical && !ap.p1 && ap.p2);
 // archive with filters
 await G(() => window.bg.game.toggleLog(true)); await p.waitForTimeout(300);
-await p.screenshot({ path: `/home/user/Aksjeapp/screenshots/m03/m4-alerts-${W}.png` });
+await p.screenshot({ path: `screenshots/m03/m4-alerts-${W}.png` });
 await G(() => document.querySelector('[data-adv-f="critical"]').click()); await p.waitForTimeout(200);
 const crit = await G(() => [...document.querySelectorAll('#adv-log .adv-msg')].every((x) => x.classList.contains('urgent')));
 ok('10 archive filters by kind', crit);
@@ -60,7 +60,7 @@ for (const t of ['crew', 'biz', 'garage', 'books', 'paper']) {
   await G((t) => { window.bg.game.openOverview(t); }, t); await p.waitForTimeout(300);
   const txt = await G(() => document.querySelector('.ov-body').textContent.length);
   tabs.push([t, txt]);
-  await p.screenshot({ path: `/home/user/Aksjeapp/screenshots/m03/m4-ov-${t}-${W}.png` });
+  await p.screenshot({ path: `screenshots/m03/m4-ov-${t}-${W}.png` });
   await G(() => window.bg.game.closeOverlay());
 }
 console.log('tabs', tabs);

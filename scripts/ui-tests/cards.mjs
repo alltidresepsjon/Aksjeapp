@@ -11,6 +11,6 @@ for (const [name, pick] of [['neutral', "x.type === 'grocer' && !x.owner"], ['ow
     const b = v.buildings.find((x) => eval(pk)); g.selBuilding = b.id; g.cardMore = false; g.renderer.centerOnTile(b.door.x, b.door.y); g.refresh();
     return [b.name, [...document.querySelectorAll('#card > .acts > button')].map((x) => x.textContent.trim().replace(/\s+/g, ' '))]; }, [pick]);
   console.log(name, JSON.stringify(rows));
-  await p.waitForTimeout(400); await p.screenshot({ path: `/home/user/Aksjeapp/screenshots/m03/m2-card-${name}-${W}.png` });
+  await p.waitForTimeout(400); await p.screenshot({ path: `screenshots/m03/m2-card-${name}-${W}.png` });
 }
 await b.close();

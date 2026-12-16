@@ -671,7 +671,6 @@ button, [data-a], [data-card], [data-tab] { touch-action: manipulation; -webkit-
 }
 .ui2 .hc.hm { padding-left: 10px; }
 .ui2 .hc.hr { padding: 2px; gap: 4px; }
-.ui2 .hc .tb-ic { height: 38px; }
 .ui2 #speed { margin-left: 0; }
 .ui2 #h-rep { display: none; }
 /* money: a button that opens the books; fixed widths so nothing shifts under a finger */
@@ -724,7 +723,7 @@ button, [data-a], [data-card], [data-tab] { touch-action: manipulation; -webkit-
   .ui2 .tb-cash { min-width: 66px; }
 }
 @media (max-width: 620px) { .ui2 #h-heat { display: flex; } .ui2 .tb-meter .bar { width: 36px; } }
-@media (max-height: 460px) { .game.ui2 { --top-h: 40px; } .ui2 .hc .tb-ic { height: 36px; } .ui2 #adv-face { width: 36px; height: 36px; } }
+@media (max-height: 460px) { .game.ui2 { --top-h: 40px; } }
 @media (min-width: 1200px) and (min-height: 700px) { .game.ui2 { --top-h: 48px; } }
 /* portrait tablets: actions above the portraits, as before */
 @media (max-aspect-ratio: 1/1) and (min-width: 600px) {
@@ -777,8 +776,6 @@ button, [data-a], [data-card], [data-tab] { touch-action: manipulation; -webkit-
   .ui2 #speed { --fold: 1; position: relative; }
   .ui2 #speed:not(.open) button:not(.on):not([data-sp="0"]) { display: none; }
   .ui2 #speed.open { position: absolute; left: 0; top: -3px; z-index: 3; background: #0b1b1f; }
-  .ui2 .tb-over .ovl { display: none; }
-  .ui2 .tb-over .ovi { display: inline; }
 }
 /* the portrait row reserves room for the map and the actions, and leaves the street visible between them */
 .ui2 #strip { max-width: min(100%, 520px); }
@@ -834,7 +831,7 @@ button, [data-a], [data-card], [data-tab] { touch-action: manipulation; -webkit-
 /* zoom level name, shown for a moment next to the minimap buttons */
 .ui2 #zl { position: absolute; left: 100%; bottom: 4px; margin-left: 6px; padding: 2px 8px; border-radius: 8px; background: var(--pet); border: 1px solid var(--brass); color: var(--gold); font-size: 12px; font-weight: 700; white-space: nowrap; opacity: 0; transition: opacity .2s; pointer-events: none; }
 .ui2 #zl.show { opacity: 1; }
-.ui2 #mm { position: relative; }
+.ui2 #mm { position: relative; left: auto; bottom: auto; }
 /* the city map: one layer at a time, a legend, and what a tap found */
 .ui2 .cm-layers { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 4px 4px; }
 .ui2 .cm-legend { margin: 0 4px 4px; font-size: 12px; color: #cbbf9f; }
@@ -861,3 +858,8 @@ button, [data-a], [data-card], [data-tab] { touch-action: manipulation; -webkit-
 .ui2 #adv-log .chip { color: #3a2a18; border-color: rgba(90,60,30,.45); }
 .ui2 #adv-log .chip.on { background: var(--gold); color: #1a1408; border-color: var(--gold); }
 .ui2 #adv-log .adv-pz .mute { color: #5a4a32; }
+/* the building card stays under the top clusters; on narrow screens the goal line steps aside while a card is open */
+.ui2 #card, .ui2 #more { max-height: calc(100% - var(--row-h) - var(--top-h) - var(--gap) * 4 - var(--safe-b) - var(--safe-t)); }
+@media (max-width: 799px) { .ui2.card-open .hr #goals { display: none; } }
+/* narrow screens: the district name by the clock gives way (the minimap and the city map show where you are) */
+@media (max-width: 999px) { .ui2 .hd-place { display: none; } }

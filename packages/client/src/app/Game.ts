@@ -11,7 +11,7 @@ import { store } from '../ui/storage';
 import { ask, choose, promptText } from '../ui/dialog';
 import { Application, Graphics, Sprite, Texture } from 'pixi.js';
 import {
-  BTYPES, BUYERS, CHAPTERS, CONTRACT_CRATES, DISTRICTS, OFFICIALS, ROSIE_ON_SLIPS, WITNESSES, buildingPerDay, dailyBooks, PERIOD, RACKETS, SPEC_INFO, repLevel, VEHICLES, VEHICLE_LIST, WEAPONS, WEAPON_LIST, isNight, isOpen, nightFactor,
+  BTYPES, BUYERS, CHAPTERS, CLOSE_HOUR, OPEN_HOUR, CONTRACT_CRATES, DISTRICTS, OFFICIALS, ROSIE_ON_SLIPS, WITNESSES, buildingPerDay, dailyBooks, PERIOD, RACKETS, SPEC_INFO, repLevel, VEHICLES, VEHICLE_LIST, WEAPONS, WEAPON_LIST, isNight, isOpen, nightFactor,
   type Act, type Building, type Command, type GameEvent, type Objective, type Racket, type Stance, type StatKey, type Unit, type Vehicle, type ViewState, type WeaponId,
 } from '@bg/shared';
 import { WorldRenderer, type Hit } from '../render/WorldRenderer';
@@ -202,6 +202,9 @@ export class Game {
       },
     });
     this.loadUi(this.opts.city?.ui);
+    // a calm city on request, or when the device asks for less motion
+    const calm = store.getItem('bg-calm');
+    this.renderer.ambient.calm = calm === '1' || (calm === null && matchMedia('(prefers-reduced-motion: reduce)').matches);
     this.bindUi();
     this.placeCamera();
     this.restorePlan();
@@ -1316,6 +1319,12 @@ export class Game {
         this.closeOverlay();
         return;
       }
+      case 'calm': {
+        this.renderer.ambient.calm = !this.renderer.ambient.calm;
+        store.setItem('bg-calm', this.renderer.ambient.calm ? '1' : '0');
+        this.menu();
+        return;
+      }
       case 'locateB': { const b = this.sess.view().buildings[this.selBuilding]; if (b) this.renderer.centerOnTile(b.door.x, b.door.y); return; }
       case 'walk': { const b = v.buildings[this.selBuilding]; if (b) void this.orderPeople((ids) => ({ c: 'move', units: ids, x: b.door.x, y: b.door.y })); this.selBuilding = -1; break; }
       case 'close': this.closeOverlay(); break;
@@ -1353,6 +1362,7 @@ export class Game {
       <p class="mute center">${esc(this.opts.title)} · ${esc(this.opts.subtitle)}</p>
       <label class="slider">Effects <input type="range" min="0" max="1" step="0.05" value="${audio.volume.sfx}" data-vol="sfx"></label>
       <label class="slider">Music <input type="range" min="0" max="1" step="0.05" value="${audio.volume.music}" data-vol="music"></label>
+      <div class="row-btns"><button class="btn ${this.renderer.ambient.calm ? 'gold' : ''}" data-a="calm">City life: ${this.renderer.ambient.calm ? 'Calm' : 'Full'}</button></div>
       <div class="row-btns"><button class="btn gold" data-a="resume">Resume</button>${this.opts.onSave ? '<button class="btn" data-a="save">Save game</button>' : ''}<button class="btn" data-a="help">How to play</button><button class="btn red" data-a="quit">${esc(this.opts.quitLabel)}</button></div>
       <p class="mute small center" id="saveNote">${this.opts.onSave ? 'The game also saves itself every half minute, every morning and when you leave.' : ''}</p></div>`);
     $$<HTMLInputElement>('input[data-vol]', $('#overlay', this.root)).forEach((i) => { i.oninput = () => { audio.volume[i.dataset.vol as 'sfx' | 'music'] = +i.value; audio.applyVolume(); }; });
@@ -1494,13 +1504,17 @@ export class Game {
     }
     const html: string[] = [];
     // keep arrows clear of the bars at the top and bottom
-    const top = 64, bottom = 84;
+    const top = Math.max(64, this.renderer.insetT + 18), bottom = Math.max(84, this.renderer.insetB + 18);
+    // and clear of an open building card or More menu: an arrow under them could not be tapped
+    const vr = $('#view', this.root).getBoundingClientRect();
+    const blocks = ['#card.show', '#more.show', '#adv-log.open'].map((q) => this.root.querySelector<HTMLElement>(q)).filter((e): e is HTMLElement => !!e).map((e) => { const q = e.getBoundingClientRect(); return { l: q.left - vr.left - 20, r: q.right - vr.left + 20, t: q.top - vr.top - 20, b: q.bottom - vr.top + 20 }; });
     for (const a of [...sectors.values()].slice(0, 10)) {
       const p = this.renderer.tileToScreen(a.x, a.y);
       const ang = Math.atan2(p.y - sh / 2, p.x - sw / 2);
       const mx = sw / 2 - 34, my = (sh - top - bottom) / 2 - 10;
       const t = Math.min(mx / Math.abs(Math.cos(ang) || 1e-6), my / Math.abs(Math.sin(ang) || 1e-6));
-      const x = sw / 2 + Math.cos(ang) * t, y = top + (sh - top - bottom) / 2 + Math.sin(ang) * t;
+      let x = sw / 2 + Math.cos(ang) * t; const y = top + (sh - top - bottom) / 2 + Math.sin(ang) * t;
+      for (const k of blocks) if (x > k.l && x < k.r && y > k.t && y < k.b) x = x > sw / 2 ? k.l : k.r;
       const title = a.urgent ? `${a.label} is under attack` : `${a.n} × ${a.label}`;
       html.push(`<button class="offarrow ${a.urgent ? 'urgent' : ''}" style="left:${x}px;top:${y}px;--c:${a.color}" data-x="${a.x.toFixed(2)}" data-y="${a.y.toFixed(2)}" title="${esc(title)}"><i style="transform:rotate(${ang}rad)"></i><b>${a.urgent ? '!' : a.n}</b></button>`);
     }
@@ -1716,7 +1730,7 @@ export class Game {
       const d = this.sess.map.blockDistrict[by * this.sess.map.bw + bx];
       place = this.sess.map.districts[d] ?? '';
     }
-    $('#h-day', r).textContent = `Day ${v.day}${v.timeLimitDay ? '/' + v.timeLimitDay : ''} ${night ? '☾' : '☀'}${v.rain ? ' ☂' : ''}${place ? ' · ' + place : ''}`;
+    setHtml($('#h-day', r), `Day ${v.day}${v.timeLimitDay ? '/' + v.timeLimitDay : ''} ${night ? '☾' : '☀'}${v.rain ? ' ☂' : ''}${place ? `<span class="hd-place"> · ${esc(place)}</span>` : ''}`);
     const mh = v.units.filter((u) => u.fam === fam.id && (u.loc === 'street' || u.loc === 'car')).reduce((a, u) => Math.max(a, u.heat), 0);
     const hb = $('#h-heat', r);
     ($('#h-heat i', r) as HTMLElement).style.width = mh + '%';
@@ -2113,6 +2127,7 @@ export class Game {
   private card(v: ViewState) {
     const card = $('#card', this.root);
     const b = v.buildings[this.selBuilding];
+    this.root.classList.toggle('card-open', !!b);
     if (!b) { setHtml(card, ''); card.classList.remove('show'); return; }
     const fam = v.families[this.sess.fam];
     const def = BTYPES[b.type];
@@ -2124,6 +2139,9 @@ export class Game {
     const meta: string[] = [esc(owner)];
     if (def.income && !b.burned) meta.push(`${money(def.income * (b.size === 6 ? 1.6 : 1) * (b.owner && b.how === 'buy' ? 1.25 : 1))}/day`);
     if (b.owner && b.how === 'buy') meta.push(own ? 'bought: loyal owner' : 'bought');
+    // opening hours, so the next step can be planned: shops 8:00–20:00, bars sell 20:00–03:00
+    if (def.business && !b.burned && b.type !== 'hq') meta.push(open ? `open till ${CLOSE_HOUR}:00` : `opens ${OPEN_HOUR}:00`);
+    if (b.racket === 'speakeasy' && own) meta.push(v.hour >= 20 || v.hour < 3 ? 'bar open till 03:00' : 'bar opens 20:00');
     if (own && inside.length) meta.push(`${inside.length} inside`);
     let prog = '';
     const entries = Object.entries(b.prog).sort((a, c) => c[1] - a[1]);

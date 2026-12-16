@@ -965,7 +965,9 @@ export class WorldRenderer {
       const sp = toScreen(w.x, w.y);
       s.root.position.set(sp.x, sp.y);
       s.root.zIndex = w.x + w.y;
-      s.root.visible = seen(w.x, w.y);
+      // fewer details far out: no passers-by at the widest zoom; a calm city shows a third of them
+      s.root.visible = this.ambient.active(w) && seen(w.x, w.y) && (w.car || this.zoom > this.zoomLevels().overview * 1.15);
+      if (!s.root.visible) { if (w.car) (s as VSprite).body.visible = false; continue; }
       if (w.car) {
         const vs = s as VSprite;
         const goal = w.dir * 2;

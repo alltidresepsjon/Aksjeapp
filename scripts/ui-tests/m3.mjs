@@ -26,7 +26,6 @@ await G(([x, y]) => { const c = document.querySelector('#mmhost canvas'); for (l
 await p.waitForTimeout(600);
 const big = await G(() => [!!document.querySelector('.citymap'), document.querySelector('.cm-pick')?.textContent ?? '']);
 console.log('dbg', await G(() => [typeof window.bg.game.minimap.o.onDouble, window.bg.game.minimap.lastUp, performance.now()]));
-await p.screenshot({ path: '/tmp/claude-0/sim/big.png' });
 console.log('big', big, await G(() => window.__ev.join(' ')));
 ok('09 minimap double tap opens city map with what is there', big[0] && big[1].includes('Show on map'));
 // six layers
@@ -35,7 +34,7 @@ for (const l of ['territory', 'economy', 'supply', 'crew', 'heat', 'missions']) 
   await p.tap(`.cm-layers [data-v="${l}"]`); await p.waitForTimeout(350);
   const st = await G(() => [window.bg.game.bigMap.layer, document.querySelector('.cm-legend').textContent.length, document.querySelectorAll('.cm-layers button.on').length]);
   shots.push(st[0] === l && st[1] > 20 && st[2] === 1);
-  await p.screenshot({ path: `/home/user/Aksjeapp/screenshots/m03/m3-layer-${l}-${W}.png` });
+  await p.screenshot({ path: `screenshots/m03/m3-layer-${l}-${W}.png` });
 }
 ok('09 all six layers with legend', shots.every(Boolean));
 // tap a building on the big map, show it

@@ -32,7 +32,7 @@ await G(() => {
 await p.waitForTimeout(400);
 const pl = await G(() => window.bg.game.plan.map((x) => x.label + ' ' + x.cost));
 console.log('plan', pl);
-await p.screenshot({ path: `/home/user/Aksjeapp/screenshots/m03/m2-plan-${W}.png` });
+await p.screenshot({ path: `screenshots/m03/m2-plan-${W}.png` });
 ok('07 plan has 4 (newer move replaced older)', pl.length === 4);
 await p.waitForTimeout(30000);
 const st1 = await G(() => { const v = window.bg.game.sess.view(); return { tick: v.tick, money: v.families[window.bg.game.sess.fam].money }; });

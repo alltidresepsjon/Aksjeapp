@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const prefix = process.argv[2] ?? 'before';
-const OUT = '/home/user/Aksjeapp/screenshots/m03';
+const OUT = 'screenshots/m03';
 const sizes = (process.argv[3] ?? '844x390,568x320').split(',').map((s) => s.split('x').map(Number));
 const save = readFileSync('docs/testlagring/ui8.json', 'utf8');
 const browser = await chromium.launch();
