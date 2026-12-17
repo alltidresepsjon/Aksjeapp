@@ -16,6 +16,7 @@ Testendringene fra dokumentet «Blood Debt 04b» er overført til kildekoden. De
   - Forhåndsvisning eller innebygd visning: åpne spillet direkte i nettleseren.
   - iPhone eller iPad: Safari → Share → Add to Home Screen → Open as Web App, med en advarsel om at lagringene kan være separate.
   - Allerede startet fra Hjem-skjermen: sier at spillet allerede kjører som app.
+- **Inne i Claude-appens visning** (eller en annen ramme som ikke tillater fullskjerm) vises forklaringen med en gang. Spilleren får knappen «Open in a new tab», som åpner spillet alene i en fane der fullskjerm virker. En forespørsel som verken lykkes eller feiler, gir forklaringen etter 1,2 sekunder. Testet med `scripts/display-tests/embedded.mjs`.
 - **Synlig høyde**
   - Spillet tilpasses `visualViewport` (størrelse og forskyvning) gjennom CSS-variablene `--bd-w/--bd-h/--bd-x/--bd-y`. Dette gjelder bare ved vanlig zoom. Reserven er `100dvh`.
   - Når størrelsen endres, får lerretet, kameraet og minikartet beskjed via et `resize`-hendelse.

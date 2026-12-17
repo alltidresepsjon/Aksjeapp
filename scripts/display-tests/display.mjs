@@ -58,7 +58,7 @@ for (const [W, H] of [[568, 280], [667, 300], [844, 390], [932, 430]]) {
   const dlg = await p.evaluate(() => { const d = document.querySelector('dialog.bd-display'); return d && d.open ? d.querySelector('p').textContent : null; });
   ok(`${W}x${H} refused request explains`, !!dlg, dlg ?? '');
   await p.screenshot({ path: `${out}/refused-${W}x${H}.png` });
-  if (dlg) await p.click('dialog.bd-display button');
+  if (dlg) await p.click('dialog.bd-display [data-bd-ok]');
   await ctx.close();
 }
 

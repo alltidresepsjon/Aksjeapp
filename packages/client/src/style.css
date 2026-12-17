@@ -872,6 +872,8 @@ button, [data-a], [data-card], [data-tab] { touch-action: manipulation; -webkit-
 .bd-display { max-width: min(390px, 90vw); max-height: 84dvh; overflow: auto; background: #14252a; color: #efe6d0; border: 1px solid #b8925a; border-radius: 10px; padding: 18px; font: 15px/1.5 system-ui; }
 .bd-display h2 { color: #e1ba6f; margin: 0; }
 .bd-display::backdrop { background: #000a; }
+.bd-display [hidden] { display: none !important; }
+.bd-display .row-btns { margin-top: 12px; }
 .ui2 .bd-short[hidden] { display: none !important; }
 .ui2 .bd-short { font: 22px system-ui; }
 .screen.title-screen .bd-main { position: absolute; left: max(12px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); font-size: 13px; padding: 7px 12px; min-height: 38px; }

@@ -18,6 +18,9 @@ const fsElement = () => doc.fullscreenElement ?? doc.webkitFullscreenElement ?? 
 const standalone = () => matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as { standalone?: boolean }).standalone === true;
 const apple = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
+/** Shown inside another page (the Claude app's viewer, a preview): that page decides about full screen. */
+const embedded = () => { try { return window.self !== window.top; } catch { return true; } };
+
 let dialog: HTMLDialogElement | null = null;
 /** Why full screen did not happen, and what to do instead. */
 export function explainFullscreen() {
@@ -25,15 +28,20 @@ export function explainFullscreen() {
     ? 'The game is already running as a home screen app.'
     : apple()
       ? 'Open the game in Safari. Tap Share → Add to Home Screen, enable Open as Web App, then tap Add. Launch from the new icon. Saves may be separate, so check before starting a campaign.'
-      : 'Full screen is unavailable here. Open the game directly in your browser, outside the preview, and try again.';
+      : embedded()
+        ? 'Full screen is unavailable inside this viewer. Open the game in its own browser tab, then tap Full screen there.'
+        : 'Full screen is unavailable here. Open the game directly in your browser, outside the preview, and try again.';
   if (!dialog) {
     dialog = document.createElement('dialog');
     dialog.className = 'bd-display';
-    dialog.innerHTML = '<h2>Full screen</h2><p></p><button class="btn gold">OK</button>';
-    dialog.querySelector('button')!.addEventListener('click', () => dialog!.close());
+    dialog.innerHTML = '<h2>Full screen</h2><p></p><div class="row-btns"><button class="btn" data-bd-tab>Open in a new tab</button><button class="btn gold" data-bd-ok>OK</button></div>';
+    dialog.querySelector('[data-bd-ok]')!.addEventListener('click', () => dialog!.close());
+    // the game on its own, in a tab of the browser (the room code and the rest of the address go with it)
+    dialog.querySelector('[data-bd-tab]')!.addEventListener('click', () => { window.open(location.href, '_blank', 'noopener'); dialog!.close(); });
     document.body.appendChild(dialog);
   }
   dialog.querySelector('p')!.textContent = text;
+  (dialog.querySelector('[data-bd-tab]') as HTMLElement).hidden = !embedded() || standalone();
   if (!dialog.open) {
     if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.setAttribute('open', '');
   }
@@ -49,8 +57,13 @@ export function toggleFullscreen() {
     }
     const el = document.documentElement as FsEl;
     const req = el.requestFullscreen ? el.requestFullscreen.bind(el) : el.webkitRequestFullscreen?.bind(el);
-    if (!req) { explainFullscreen(); return; }
-    void Promise.resolve(req()).catch(() => explainFullscreen());
+    // inside a viewer that does not allow it, say so at once (the request would fail without a word on some phones)
+    const enabled = doc.fullscreenEnabled ?? doc.webkitFullscreenEnabled;
+    if (!req || (embedded() && enabled === false)) { explainFullscreen(); return; }
+    let answered = false;
+    void Promise.resolve(req()).then(() => { answered = true; }, () => { answered = true; explainFullscreen(); });
+    // a request that neither succeeds nor fails (some embedded views): explain after a moment
+    setTimeout(() => { if (!answered && !fsElement()) explainFullscreen(); }, 1200);
   } catch {
     explainFullscreen();
   }
