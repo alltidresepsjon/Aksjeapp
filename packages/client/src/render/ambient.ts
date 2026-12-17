@@ -1,7 +1,7 @@
 // Cosmetic city life: pedestrians on the sidewalks and traffic on the streets.
 // Purely client-side; they scatter when shots are fired.
 
-import { CAR_SPEC, PathFinder, angleFace, bodyCentre, buildTrack, poseAt, type MapData, type Pt, type Track, nightFactor } from '@bg/shared';
+import { CAR_SPEC, PathFinder, curveSpeed, angleFace, bodyCentre, buildTrack, poseAt, type MapData, type Pt, type Track, nightFactor } from '@bg/shared';
 
 const CIV = CAR_SPEC.taxi;
 
@@ -91,7 +91,7 @@ export class Ambient {
     const v0 = w.v ?? 0, s = w.s ?? 0;
     let lim = Math.min(vmax, Math.sqrt(2 * b * Math.max(0, tr.len - s)));
     for (const bd of tr.bends) if (bd.s1 > s) {
-      const vb = Math.sqrt(CIV.aSide * bd.r);
+      const vb = curveSpeed(CIV, bd.r);
       lim = Math.min(lim, bd.s0 <= s ? vb : Math.sqrt(vb * vb + 2 * b * (bd.s0 - s)));
     }
     // keep a gap to anything ahead in roughly this lane (the gangs' cars and other city cars)

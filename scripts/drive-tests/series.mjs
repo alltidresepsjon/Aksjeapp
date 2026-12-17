@@ -54,13 +54,14 @@ const setup = await p.evaluate(() => {
 });
 console.log(JSON.stringify(setup));
 await p.addStyleTag({ content: '#paused{display:none!important}' });
+await p.evaluate((s) => { window.__step = s; }, +(process.env.STEP ?? 3));
 const n = +frames;
 const log = [];
 for (let i = 0; i < n; i++) {
   await p.evaluate(([follow]) => { const r = window.bg.game.renderer; const v = window.bg.world.s.vehicles.find((x) => x.id === window.__sedan); r.zoom = follow ? 1.5 : 1.1; if (follow) r.centerOnTile(v.x, v.y); else r.centerOnTile(window.__cam.x, window.__cam.y); }, [process.env.FOLLOW === '1']);
   await p.waitForTimeout(160);
   await p.screenshot({ path: `${out}/${String(i).padStart(3, '0')}.png` });
-  const st = await p.evaluate(([id]) => { const w = window.bg.world; const v = w.s.vehicles.find((x) => x.id === id); for (let k = 0; k < 3; k++) w.tick(); const D = window.__drv; if (!D.newOrder && !D.out && !v.path.length && v.seats.length && w.s.tick > 20) { D.out = 1; w.command('P', { c: 'exit', v: id }); w.command('P', { c: 'act', units: D.crew, b: D.shop, act: 'extort' }); } return { t: w.s.tick, x: +v.x.toFixed(2), y: +v.y.toFixed(2), spd: +(v.spd ?? 0).toFixed(2), face: v.face, hd: v.hd, seats: v.seats.length }; }, [setup.sedan]);
+  const st = await p.evaluate(([id]) => { const w = window.bg.world; const v = w.s.vehicles.find((x) => x.id === id); for (let k = 0; k < (window.__step ?? 3); k++) w.tick(); const D = window.__drv; if (!D.newOrder && !D.out && !v.path.length && v.seats.length && w.s.tick > 20) { D.out = 1; w.command('P', { c: 'exit', v: id }); w.command('P', { c: 'act', units: D.crew, b: D.shop, act: 'extort' }); } return { t: w.s.tick, x: +v.x.toFixed(2), y: +v.y.toFixed(2), spd: +(v.spd ?? 0).toFixed(2), face: v.face, hd: v.hd, seats: v.seats.length }; }, [setup.sedan]);
   log.push(st);
 }
 console.log(JSON.stringify(log));

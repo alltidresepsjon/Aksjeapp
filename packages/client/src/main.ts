@@ -10,6 +10,7 @@ import './style.css';
 import { App } from './app/App';
 import { initCloud } from './ui/cloud';
 import { installFastTap } from './ui/fastTap';
+import { installDisplay } from './ui/display';
 import { loadArtPack, onArtProgress } from './render/artPack';
 
 /** The loading screen: title, a gold bar and what is being loaded, until the city's pictures are in. */
@@ -34,6 +35,7 @@ function loadingScreen() {
 
 async function boot() {
   installFastTap();
+  installDisplay();
   const ld = loadingScreen();
   ld.set(0.02, 'Opening the speakeasy…');
   // building signs are painted onto canvases, so the fonts must be ready first

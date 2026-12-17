@@ -5,7 +5,7 @@ import { DT, TILE_ROAD } from '../constants';
 import { VEHICLES } from '../data/vehicles';
 import type { Pt, Vehicle } from '../types';
 import {
-  GAP, HEADWAY, STOP_LINE, accelOf, angleFace, bodyCentre, buildTrack, corners, faceAngle, overlap, poseAt, rearPose, specOf,
+  GAP, HEADWAY, STOP_LINE, accelOf, curveSpeed, angleFace, bodyCentre, buildTrack, corners, faceAngle, overlap, poseAt, rearPose, specOf,
   type CarSpec, type Pose, type Track, type Zone,
 } from './drive';
 import type { World } from './world';
@@ -78,6 +78,8 @@ export function kerbSpot(w: World, v: Vehicle, route: Pt[], goal: Pt, reach: num
   const startA = horiz ? prev.x : prev.y;
   const dir = D[d][horiz ? 0 : 1];
   const minA = route.length > 1 ? startA + dir * 1.6 : startA + dir * 0.6;
+  // a kerb spot needs room after the corner to ease across and stand straight: closer ones only if nothing else
+  const easeA = route.length > 1 && kerb ? startA + dir * 3.4 : minA;
   let best: { c: Pt; h: number; kerb: boolean } | null = null, bd = Infinity;
   for (let k = 0; k <= Math.ceil(reach / 0.25) * 2; k++) {
     const step = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.25;
@@ -86,18 +88,29 @@ export function kerbSpot(w: World, v: Vehicle, route: Pt[], goal: Pt, reach: num
     const c = horiz ? { x: a, y: lane + ry * off } : { x: lane + rx * off, y: a };
     // keep clear of the crossings (room to pull round a parked car)
     if (!bodyOnStreet(w, c, h, sp, 0.6)) continue;
+    // standing in the lane rather than at a kerb, better a car's length more from the crossings:
+    // the next car through must have room to get out of the crossing behind it
+    const snug = !kerb && !bodyOnStreet(w, c, h, sp, 0.6 + sp.len);
     if (spotTaken(w, v, c, h, sp, sp.len * GAP * 0.5)) continue;
     // a spot past cars standing (or about to stand) in this lane means passing them: prefer one short of them
-    let pass = 0;
+    // (and a spot just past one leaves no room to swing back in to the kerb: skip it)
+    let pass = 0, tight = false;
     for (const o of w.s.vehicles) {
       if (o === v || o.dead) continue;
       for (const q of [o.park, (o.spd ?? 0) < 0.3 ? { x: o.x, y: o.y } : undefined]) {
         if (!q) continue;
         const qa = horiz ? q.x : q.y, ql = horiz ? q.y : q.x;
-        if (Math.abs(ql - lane) < 0.5 && (qa - startA) * dir > 0 && (a - qa) * dir > 0) { pass++; break; }
+        if (Math.abs(ql - lane) < 0.5 && (qa - startA) * dir > 0 && (a - qa) * dir > 0) {
+          pass++;
+          if ((a - qa) * dir < specOf(o).len / 2 + sp.len / 2 + 2.2) tight = true;
+          // one standing just round the corner cannot be passed either: there is no straight to swing out on
+          if (route.length > 1 && (qa - startA) * dir - specOf(o).len / 2 < 3) tight = true;
+          break;
+        }
       }
     }
-    const cost = Math.abs(step) + (step * dir < 0 ? 0.05 : 0) + pass * 3;
+    if (tight) continue;
+    const cost = Math.abs(step) + (step * dir < 0 ? 0.05 : 0) + pass * 3 + ((a - easeA) * dir < 0 ? 2 : 0) + (snug ? 2.5 : 0);
     if (cost < bd) { bd = cost; best = { c, h, kerb }; }
   }
   return best;
@@ -167,7 +180,12 @@ export function planDrive(w: World, v: Vehicle, goal: Pt, b?: number, avoid?: Se
   if (!pts.length) return 'No road goes there.';
   const reach = b !== undefined ? PARK_REACH : 2.5;
   // the nearest free spot; further along the same street (past the crossing) if the near ones are taken
-  const spot = kerbSpot(w, v, pts, goal, reach) ?? kerbSpot(w, v, pts, goal, reach + 3) ?? kerbSpot(w, v, pts, goal, reach + 9);
+  let spot = kerbSpot(w, v, pts, goal, reach) ?? kerbSpot(w, v, pts, goal, reach + 3) ?? kerbSpot(w, v, pts, goal, reach + 9);
+  // that street is full: a free spot on another street round the building (the rest is a walk)
+  if (!spot && b !== undefined) {
+    const alt = spotNearby(w, v, from, goal, h, ahead, avoid);
+    if (alt) { pts = alt.pts; spot = alt.spot; }
+  }
   // already standing there: nothing to drive
   if (spot && !moving(v) && Math.hypot(spot.c.x - v.x, spot.c.y - v.y) < 0.35) {
     v.path = []; delete v.drv; v.park = { x: v.x, y: v.y, h }; v.at = b; v.dest = b;
@@ -182,6 +200,38 @@ export function planDrive(w: World, v: Vehicle, goal: Pt, b?: number, avoid?: Se
   v.at = undefined;
   v.dest = b;
   v.goal = { x: goal.x, y: goal.y };
+  return null;
+}
+
+/** How far from a door a car may park on another street when the door's own street is full. */
+const NEARBY = 8;
+/**
+ * A free kerb spot on any street near the goal: tried nearest first, a few streets at most.
+ * Returns the route there and the spot, or null if every street round it is full (or closed).
+ */
+function spotNearby(w: World, v: Vehicle, from: Pt, goal: Pt, h: number, ahead: number, avoid?: Set<number>) {
+  const { map } = w;
+  const cands: { p: Pt; d: number }[] = [];
+  for (let dy = -NEARBY; dy <= NEARBY; dy++) for (let dx = -NEARBY; dx <= NEARBY; dx++) {
+    const tx = Math.floor(goal.x) + dx, ty = Math.floor(goal.y) + dy;
+    if (tx < 0 || ty < 0 || tx >= map.w || ty >= map.h || map.tiles[ty * map.w + tx] !== TILE_ROAD) continue;
+    if (!w.pf.tileOpen(tx, ty) || w.pf.junction(tx, ty)) continue;
+    const p = { x: tx + 0.5, y: ty + 0.5 };
+    const d = Math.hypot(p.x - goal.x, p.y - goal.y);
+    if (d <= NEARBY) cands.push({ p, d });
+  }
+  cands.sort((a, z) => a.d - z.d || a.p.y - z.p.y || a.p.x - z.p.x);
+  const tried: Pt[] = [];
+  for (const c of cands) {
+    if (tried.length >= 10) break;
+    // one try per stretch of street
+    if (tried.some((t) => Math.hypot(t.x - c.p.x, t.y - c.p.y) < 2.6)) continue;
+    tried.push(c.p);
+    const pts = w.pf.findRoad(from, c.p, angleFace(h), ahead, avoid);
+    if (!pts.length) continue;
+    const spot = kerbSpot(w, v, pts, c.p, 2.5);
+    if (spot && Math.hypot(spot.c.x - goal.x, spot.c.y - goal.y) <= NEARBY + 1) return { pts, spot };
+  }
   return null;
 }
 
@@ -373,7 +423,7 @@ function step(w: World, a: Act, bk: Map<number, Vehicle[]>) {
   for (const bd of tr.bends) {
     if (bd.s1 <= d.s) continue;
     if (bd.s0 - d.s > look) break;
-    const vc = Math.sqrt(a.sp.aSide * bd.r);
+    const vc = curveSpeed(a.sp, bd.r);
     const lim = bd.s0 <= d.s ? vc : Math.sqrt(vc * vc + 2 * a.b * (bd.s0 - d.s));
     if (lim < vT) vT = lim;
     if (bd.s0 > d.s) need(vc, bd.s0 - d.s);
@@ -429,6 +479,8 @@ function step(w: World, a: Act, bk: Map<number, Vehicle[]>) {
   if (d.s >= tr.len - 0.001 && v1 === 0) { arrive(w, v); return; }
   // stuck behind a parked car: go round it, or another way, or stop here if this is close enough
   if (d.w > 2.5 && why === 'parked car' && ld.o && (s.tick + v.id) % 5 === 0) unblock(w, v, tr, ld.o);
+  // never wait for ever behind a parked car (one it cannot go round, half way through a turn): give up the drive
+  if (d.w > 30 && why === 'parked car' && (s.tick + v.id) % 10 === 0) stopShort(w, v, bodyCentre(poseAt(tr, tr.len), sp), true);
   // a crossing that stays blocked: another way (one car at a time)
   // (a car parked just past the crossing will not move: look for another way sooner)
   if (((d.w > 12 && (why === 'way out blocked' || why === 'crossing')) || (d.w > 4 && why === 'way out parked')) && (s.tick + v.id) % 20 === 0) {
@@ -492,11 +544,28 @@ function unblock(w: World, v: Vehicle, tr: Track, o: Vehicle) {
     const c = P(k, 1);
     if (w.pf.junction(Math.floor(c.x), Math.floor(c.y))) { let e = k; while (w.pf.junction(Math.floor(P(e, 1).x), Math.floor(P(e, 1).y)) && e < k + 4) e += 0.25; back = Math.max(back, e + 0.3); break; }
   }
-  if (endA > back + 1.6 && Math.abs(endLat) < 0.3) {
+  // where it pulls back in must be free: a car parked there belongs to the row (it can never be passed by
+  // swinging in behind it), and then the row goes on (at most twice: a longer pass is not worth it)
+  for (let n = 0; n < 2; n++) {
+    let next = -1;
+    for (const x of w.s.vehicles) {
+      if (x === v || x.dead || !parked(x) || Math.abs(lat(x)) > 0.6) continue;
+      const near0 = Math.min(...corners({ x: x.x, y: x.y }, x.hd ?? faceAngle(x.face), specOf(x)).map(along));
+      if (near0 > far && near0 < back + 1.5 + sp.len / 2 + 0.6) next = Math.max(next, farOf(x));
+    }
+    if (next < 0) break;
+    far = next;
+    back = Math.max(back, far + sp.len / 2 + 0.5);
+  }
+  // the route goes on along this lane past the row (to a stop further on, or round a later corner)
+  const at = (k: number) => bodyCentre(poseAt(tr, Math.min(tr.len, d.s + k)), sp);
+  const goesOn = tr.len - d.s > back + 2 && Math.abs(lat(at(back + 1.5))) < 0.3 && Math.abs(along(at(back + 1.5)) - (back + 1.5)) < 0.3;
+  if ((endA > back + 1.6 && Math.abs(endLat) < 0.3) || goesOn) {
     span = back + 1.5;
     const idx = v.path.findIndex((q) => along(q) > span + 0.2);
     pts = [P(0.5, 0), P(1.9, 1), P(back, 1), P(span, 0), ...(idx >= 0 ? v.path.slice(idx) : [end])];
-  } else if (endA > far + sp.len / 2 + sp.len * GAP && Math.abs(endLat) < 0.3) {
+  } else if (endA > far + sp.len / 2 + 2.2 && Math.abs(endLat) < 0.3) {
+    // (only with room to swing back in and stand straight; closer than that, find another spot)
     // the stop is just past the row: pull in to it
     span = endA;
     pts = [P(0.5, 0), P(1.9, 1), P(Math.max(2, endA - 1.5), 1), end];
@@ -529,7 +598,7 @@ function unblock(w: World, v: Vehicle, tr: Track, o: Vehicle) {
  * spot ahead on this street (short of the crossing) and stop there. A car that could not get to its building does
  * not count as parked for it.
  */
-function stopShort(w: World, v: Vehicle, goal: Pt) {
+function stopShort(w: World, v: Vehicle, goal: Pt, last = false) {
   const sp = specOf(v);
   const h = v.hd ?? 0;
   const close = Math.hypot(goal.x - v.x, goal.y - v.y) <= 5;
@@ -546,7 +615,7 @@ function stopShort(w: World, v: Vehicle, goal: Pt) {
     // (after a long wait it stops even with its tail in a crossing: better than standing there for ever)
     const ct = { x: Math.floor(v.x), y: Math.floor(v.y) };
     const square = Math.abs(Math.sin(2 * h)) < 0.05;
-    if (bodyOnStreet(w, { x: v.x, y: v.y }, h, sp, 0) || ((v.drv?.w ?? 0) > 15 && square && !w.pf.junction(ct.x, ct.y))) {
+    if (last || bodyOnStreet(w, { x: v.x, y: v.y }, h, sp, 0) || ((v.drv?.w ?? 0) > 15 && square && !w.pf.junction(ct.x, ct.y))) {
       w.toast(v.fam, `${v.name}: cannot get through, the road is blocked.`, v);
       v.dest = undefined;
       arrive(w, v);

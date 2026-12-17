@@ -1,6 +1,6 @@
 // Car driving (brief 04): lanes, bends, queues, crossings, kerb parking, whole-trip orders, save/load.
 import { describe, expect, it } from 'vitest';
-import { DT, citySave, loadCity, type Vehicle } from '../src';
+import { DT, activateChapter, citySave, loadCity, newCity, type Vehicle } from '../src';
 import { anyOverlap, car, city, crew, crossing, laneIn, laneOut, onRoad, run } from './driveHelpers';
 
 describe('driving', () => {
@@ -256,5 +256,37 @@ describe('driving', () => {
       return cs.map((c) => [c.x, c.y, c.hd, c.spd]);
     };
     expect(go()).toEqual(go());
+  });
+
+  it('16 · three sedans to the Police Precinct on Kettle St (seed 123): every one parks straight or stops with a reason, none waits for ever', () => {
+    const w = newCity(123);
+    activateChapter(w);
+    w.s.vehicles = [];
+    const door = (id: number) => w.s.buildings[id].door;
+    const road = (p: { x: number; y: number }) => {
+      for (let r = 0; r < 5; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        const x = Math.floor(p.x) + dx, y = Math.floor(p.y) + dy;
+        if (w.map.tiles[y * w.map.w + x] === 0 && !w.pf.junction(x, y)) return { x: x + 0.5, y: y + 0.5 };
+      }
+      return p;
+    };
+    const cars = [330, 334, 338].map((b) => { const v = w.addVehicle('P', 'sedan', road(door(b))); v.seats.push(-1); return v; });
+    const toasts: string[] = [];
+    const t0 = w.toast.bind(w);
+    w.toast = (f, text, ...rest) => { toasts.push(text); return t0(f, text, ...rest); };
+    for (const v of cars) expect(w.driveTo(v, door(327), 327)).toBeNull();
+    let clash: unknown = null;
+    run(w, 90, () => { clash = clash ?? anyOverlap(w); });
+    expect(clash).toBeNull();
+    for (const v of cars) {
+      // done: parked, not waiting
+      expect(v.path.length, `car ${v.id} still driving: ${v.drv?.why}`).toBe(0);
+      if (v.at === 327) {
+        expect(Math.abs(Math.sin(2 * (v.hd ?? 0))), `car ${v.id} parks straight`).toBeLessThan(0.17);
+        expect(Math.hypot(v.x - door(327).x, v.y - door(327).y)).toBeLessThan(9.5);
+      }
+    }
+    // a car that did not get its building said why
+    expect(toasts.length).toBeGreaterThanOrEqual(cars.filter((v) => v.at !== 327).length);
   });
 });

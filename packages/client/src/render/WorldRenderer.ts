@@ -32,19 +32,46 @@ const PROP_H: Partial<Record<PropKind, number>> = { hydrant: 12, mailbox: 18, tr
 const CAR_W = 72;
 /** Walk cycle: the step frames between the standing frame, one step per STRIDE pixels walked, so feet don't slide. */
 const WALK = [1, 0, 2, 0];
-/** Hysteresis in radians (3°) before a car swaps to the neighbouring view. */
-const VIEW_HYST = (3 * Math.PI) / 180;
 /**
- * Which of the eight drawn car views (0 = +x, 1 = +x+y, 2 = +y, … in map space) is nearest to a world heading.
- * The previous view is kept until the heading is a few degrees past the halfway line, so a car driving
- * along the boundary never flickers between two pictures.
+ * A map-space heading as an angle on the screen, through the map's own projection
+ * (screen = 32·(dx−dy), 16·(dx+dy)): the car pictures were drawn for these screen directions.
+ */
+export const screenAngle = (h: number) => Math.atan2((Math.cos(h) + Math.sin(h)) * 0.5, Math.cos(h) - Math.sin(h));
+const wrapPi = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+/** The screen direction of each of the eight drawn views (0 = +x, 1 = +x+y, 2 = +y, … in map space). */
+const VIEW_DIRS = Array.from({ length: 8 }, (_, i) => screenAngle((i * Math.PI) / 4));
+/** How much nearer (radians on the screen) another view must be before the picture changes. */
+const VIEW_HYST = 0.055;
+/**
+ * Which of the eight drawn car views is nearest to a heading, compared on the screen (the projection squashes
+ * the diagonals, so equal map angles are not equal screen angles). The previous view is kept until another
+ * is clearly nearer, so a car on the boundary never flickers. Angles wrap correctly over a full turn.
  */
 export function carView(h: number, prev?: number): number {
-  const step = Math.PI / 4;
-  const k = ((Math.round(h / step) % 8) + 8) % 8;
-  if (prev === undefined || prev === k) return k;
-  const off = Math.abs(Math.atan2(Math.sin(h - prev * step), Math.cos(h - prev * step)));
-  return off < step / 2 + VIEW_HYST ? prev : k;
+  const q = screenAngle(h);
+  let best = 0, err = Infinity;
+  for (let i = 0; i < 8; i++) { const d = Math.abs(wrapPi(q - VIEW_DIRS[i])); if (d < err) { best = i; err = d; } }
+  return prev !== undefined && Math.abs(wrapPi(q - VIEW_DIRS[prev])) < err + VIEW_HYST ? prev : best;
+}
+/** What the shown heading remembers between frames: where the body's middle was and the heading shown. */
+export interface ViewTrack { vx?: number; vy?: number; vh?: number }
+/**
+ * The heading to show for a car: its body heading nudged towards the way its middle actually moves.
+ * In a tight bend the body points ahead of the path its middle draws; with only eight pictures that reads as
+ * sliding sideways, so the picture follows the observed path a little (78 % of the difference, at most ±0.43 rad).
+ * Standing still (under 0.007 tiles a frame) keeps the last heading; a jump of more than a tile starts afresh;
+ * a car moving backwards (more than 1.35 rad off its nose) is shown by its body heading alone.
+ * Only the picture changes: the car's body and collision outline stay as the simulation has them.
+ */
+export function viewHeading(t: ViewTrack, x: number, y: number, h: number): number {
+  if (t.vx === undefined || t.vy === undefined) { t.vx = x; t.vy = y; t.vh = h; return h; }
+  const dx = x - t.vx, dy = y - t.vy, d = Math.hypot(dx, dy);
+  if (d > 1) { t.vx = x; t.vy = y; t.vh = h; return h; }
+  if (d < 0.007) return t.vh ?? h;
+  const off = wrapPi(Math.atan2(dy, dx) - h);
+  t.vx = x; t.vy = y;
+  t.vh = h + (Math.abs(off) < 1.35 ? Math.max(-0.43, Math.min(0.43, off * 0.78)) : 0);
+  return t.vh;
 }
 const STRIDE = 5;
 /** Picks the walk frame from the distance walked since the sprite was made. */
@@ -91,7 +118,7 @@ class CarBody {
   set visible(v: boolean) { this.L.visible = v; this.R.visible = v; }
   destroy() { this.L.destroy(); this.R.destroy(); }
 }
-interface VSprite { root: Container; body: CarBody; key: string; frames: CarFrame[]; head: Sprite; seen: number; color?: number; shadow?: Graphics; sFace?: number; sH?: number; k?: number; odo?: number; lx?: number; ly?: number; h?: number }
+interface VSprite { root: Container; body: CarBody; key: string; frames: CarFrame[]; head: Sprite; seen: number; color?: number; shadow?: Graphics; sFace?: number; sH?: number; k?: number; odo?: number; lx?: number; ly?: number; h?: number; vx?: number; vy?: number; vh?: number }
 
 const CIV_COATS = [0x6a5a4a, 0x4a5a6a, 0x7a6a50, 0x5a4a5a, 0x3a4a3a, 0x8a7a6a, 0x5a5048, 0x6a4038];
 /** Under a closed district's name: when the story gets there. */
@@ -858,13 +885,14 @@ export class WorldRenderer {
       vs.root.position.set(sp.x, sp.y);
       // shadow and headlights lie on the road, under anyone standing next to the car
       vs.root.zIndex = p.x + p.y - 1;
-      // the picture is the nearest of the eight drawn views to the car's real heading in the world;
-      // a few degrees of hysteresis keep it from flickering between two views on the boundary
-      const k = carView(p.h, vs.k);
+      // the picture is the nearest of the eight drawn views, on the screen, to the heading shown
+      // (the body heading, nudged towards the path its middle draws in a bend)
+      const vh = viewHeading(vs, p.x, p.y, p.h);
+      const k = carView(vh, vs.k);
       vs.k = k;
       const fr = vs.frames[k] ?? vs.frames[0];
       // a footprint shadow on the road along the body's actual heading (redrawn only when it turns)
-      const hq = Math.round(p.h * 40) / 40;
+      const hq = Math.round(vh * 40) / 40;
       if (vs.shadow && vs.sH !== hq) {
         vs.sH = hq;
         const ca = Math.cos(hq), sa = Math.sin(hq);
@@ -872,19 +900,15 @@ export class WorldRenderer {
         const pts = [c(1, 1), c(1, -1), c(-1, -1), c(-1, 1)];
         vs.shadow.clear().poly(pts.flatMap((q) => [q.x, q.y + 2])).fill({ color: 0x000000, alpha: 0.32 });
       }
-      // a little suspension bounce while moving
-      const moved = vs.lx === undefined ? 0 : Math.hypot(p.x - vs.lx, p.y - (vs.ly ?? p.y));
-      vs.lx = p.x; vs.ly = p.y;
-      vs.odo = (vs.odo ?? 0) + moved;
-      const lift = moved > 0.002 ? -Math.abs(Math.sin(vs.odo * 5)) * 0.8 : 0;
-      vs.body.show(fr, k, sp.x, sp.y + lift, p.x + p.y + 0.001, this.carTint(fr, vs.color ?? color, ambient));
+      // no bounce: the wheels stay where the car stands on the road
+      vs.body.show(fr, k, sp.x, sp.y, p.x + p.y + 0.001, this.carTint(fr, vs.color ?? color, ambient));
       vs.head.alpha = nf * 0.6;
       vs.head.visible = nf > 0.1;
-      const dirv = toScreen(Math.cos(p.h), Math.sin(p.h));
+      const dirv = toScreen(Math.cos(vh), Math.sin(vh));
       vs.head.rotation = Math.atan2(dirv.y, dirv.x);
       // exhaust puffs while driving
       if (v.path.length && Math.random() < dt * 14) {
-        const back = [-Math.cos(p.h), -Math.sin(p.h)];
+        const back = [-Math.cos(vh), -Math.sin(vh)];
         const q = toScreen(p.x + back[0] * 0.75, p.y + back[1] * 0.75);
         this.sparks.push({ x: q.x, y: q.y - 6, vx: (Math.random() - 0.5) * 10, vy: -12 - Math.random() * 10, life: 0.9, max: 0.9, color: 0x9a9a98, size: 2.5 + Math.random() * 2.5, grav: -6 });
       }
@@ -994,14 +1018,14 @@ export class WorldRenderer {
       if (!s.root.visible) { if (w.car) (s as VSprite).body.visible = false; continue; }
       if (w.car) {
         const vs = s as VSprite;
-        const k = carView(w.h ?? w.dir * Math.PI / 2, vs.k);
+        const wh = viewHeading(vs, w.x, w.y, w.h ?? w.dir * Math.PI / 2);
+        const k = carView(wh, vs.k);
         vs.k = k;
         const fr = vs.frames[k] ?? vs.frames[0];
         vs.body.show(fr, k, sp.x, sp.y, w.x + w.y, this.carTint(fr, vs.color ?? 0x2a2a2a, ambient));
         vs.body.visible = s.root.visible;
         const nf = nightFactor(view.hour);
         vs.head.alpha = nf * 0.5; vs.head.visible = nf > 0.1;
-        const wh = w.h ?? w.dir * Math.PI / 2;
         const dirv = toScreen(Math.cos(wh), Math.sin(wh));
         vs.head.rotation = Math.atan2(dirv.y, dirv.x);
       } else {

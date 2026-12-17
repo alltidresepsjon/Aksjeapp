@@ -863,3 +863,21 @@ button, [data-a], [data-card], [data-tab] { touch-action: manipulation; -webkit-
 @media (max-width: 799px) { .ui2.card-open .hr #goals { display: none; } }
 /* narrow screens: the district name by the clock gives way (the minimap and the city map show where you are) */
 @media (max-width: 999px) { .ui2 .hd-place { display: none; } }
+
+/* ---------- full screen and the visible height (04b) ---------- */
+/* fitted to what is really visible (visualViewport, see ui/display.ts); 100dvh where that is unknown */
+#app, .screen, .game.ui2 { inset: auto; top: var(--bd-y, 0px); left: var(--bd-x, 0px); height: var(--bd-h, 100dvh); width: var(--bd-w, 100vw); max-height: var(--bd-h, 100dvh); }
+.screen { align-items: safe center; justify-content: safe center; }
+.screen > * { flex-shrink: 0; }
+.bd-display { max-width: min(390px, 90vw); max-height: 84dvh; overflow: auto; background: #14252a; color: #efe6d0; border: 1px solid #b8925a; border-radius: 10px; padding: 18px; font: 15px/1.5 system-ui; }
+.bd-display h2 { color: #e1ba6f; margin: 0; }
+.bd-display::backdrop { background: #000a; }
+.ui2 .bd-short[hidden] { display: none !important; }
+.ui2 .bd-short { font: 22px system-ui; }
+.screen.title-screen .bd-main { position: absolute; left: max(12px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); font-size: 13px; padding: 7px 12px; min-height: 38px; }
+@media (max-width: 550px), (max-height: 325px) { .screen.title-screen .bd-main { position: static; min-height: 34px; width: 100%; } }
+.ui2 .modal { max-height: calc(var(--bd-h, 100dvh) - 18px); overscroll-behavior: contain; }
+@media (max-height: 360px) {
+  .ui2 .modal:has([data-bd-screen]) { padding: 9px 12px; width: min(570px, 100%); }
+  .ui2 .modal:has([data-bd-screen]) :is(p, h2, .row-btns) { margin-block: 5px; }
+}

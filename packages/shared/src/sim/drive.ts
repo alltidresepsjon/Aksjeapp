@@ -57,6 +57,12 @@ export const HEADWAY = 0.55;
 export const STOP_LINE = 1.0;
 
 /** Unit heading of a face 0..3 (+x, +y, -x, -y) as an angle. */
+/**
+ * Top speed through a bend of rear-axle radius r: the sideways grip limit √(aSide·r), and no more than
+ * 2.35·r so a tight corner is driven slowly enough to read as a turn (it never looks like a skid).
+ */
+export const curveSpeed = (spec: CarSpec, r: number) => Math.min(Math.sqrt(spec.aSide * r), 2.35 * r);
+
 export const faceAngle = (f: number) => (((f % 4) + 4) % 4) * (Math.PI / 2);
 /** The face (0..3) nearest an angle. */
 export const angleFace = (a: number) => ((Math.round(a / (Math.PI / 2)) % 4) + 4) % 4;
@@ -112,7 +118,7 @@ export function leftRadius(spec: CarSpec): { R: number; dx: number } {
     const dx = Math.max(0, outer - R - 0.45);
     if (dx > 0.5) continue;
     const far = Math.hypot(R + dx + 0.5, R - 1.5), near = Math.hypot(Math.max(0, R + dx - 1.5), Math.max(0, R - 1.5));
-    if (outer + 0.12 > far || near + 0.05 > R - hw) continue;
+    if (outer + 0.08 > far || near + 0.05 > R - hw) continue;
     // a tight turn with a small inset reads best
     const score = R + dx * 2;
     if (score < bestScore) { bestScore = score; best = { R, dx }; }

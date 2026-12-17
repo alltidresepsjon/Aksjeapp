@@ -118,7 +118,7 @@ export class Game {
     this.root = el(`<div class="game ui2">
       <header id="hud">
         <div class="hc hl">
-        <button id="h-menu" class="tb-ic" title="Menu (Esc)" aria-label="Menu">☰</button>
+        <button id="h-menu" class="tb-ic" title="Menu (Esc)" aria-label="Menu">☰</button><button class="tb-ic bd-short" hidden data-bd-screen title="Full screen" aria-label="Full screen">⛶</button>
         <button class="tb-cash" id="h-econ" title="Money: tap for the books, your name and the heat"><b id="h-cash">$0</b><small id="h-inc">+$0/day</small></button>
         <div class="tb-meter" id="h-heat" title="Heat: from 50 the police hunt that person"><small>Heat</small><div class="bar heat"><i></i></div></div>
         </div>
@@ -1377,7 +1377,7 @@ export class Game {
       <label class="slider">Effects <input type="range" min="0" max="1" step="0.05" value="${audio.volume.sfx}" data-vol="sfx"></label>
       <label class="slider">Music <input type="range" min="0" max="1" step="0.05" value="${audio.volume.music}" data-vol="music"></label>
       <div class="row-btns"><button class="btn ${this.renderer.ambient.calm ? 'gold' : ''}" data-a="calm">City life: ${this.renderer.ambient.calm ? 'Calm' : 'Full'}</button></div>
-      <div class="row-btns"><button class="btn gold" data-a="resume">Resume</button>${this.opts.onSave ? '<button class="btn" data-a="save">Save game</button>' : ''}<button class="btn" data-a="help">How to play</button><button class="btn red" data-a="quit">${esc(this.opts.quitLabel)}</button></div>
+      <div class="row-btns"><button class="btn gold" data-a="resume">Resume</button>${this.opts.onSave ? '<button class="btn" data-a="save">Save game</button>' : ''}<button class="btn" data-bd-screen>Full screen</button><button class="btn" data-a="help">How to play</button><button class="btn red" data-a="quit">${esc(this.opts.quitLabel)}</button></div>
       <p class="mute small center" id="saveNote">${this.opts.onSave ? 'The game also saves itself every half minute, every morning and when you leave.' : ''}</p></div>`);
     $$<HTMLInputElement>('input[data-vol]', $('#overlay', this.root)).forEach((i) => { i.oninput = () => { audio.volume[i.dataset.vol as 'sfx' | 'music'] = +i.value; audio.applyVolume(); }; });
   }
@@ -1703,10 +1703,13 @@ export class Game {
   private placeTut(card: HTMLElement, target?: string) {
     const view = $('#view', this.root).getBoundingClientRect();
     const tg = target ? $$(target, this.root).map((e) => e.getBoundingClientRect()).filter((r) => r.width) : [];
+    // under the top bar, above the portraits at the bottom
+    const hud = $('#hud', this.root).getBoundingClientRect();
     const goals = $('#goals', this.root).getBoundingClientRect();
+    const below = Math.max(8, hud.bottom - view.top + 6);
     const spots = [
-      { left: view.width - card.offsetWidth - 70, top: 8 },
-      { left: 8, top: goals.bottom - view.top + 8 },
+      { left: view.width - card.offsetWidth - 70, top: below },
+      { left: 8, top: Math.max(below, goals.bottom - view.top + 8) },
       { left: (view.width - card.offsetWidth) / 2, top: 8 },
       { left: (view.width - card.offsetWidth) / 2, top: view.height / 2 - card.offsetHeight / 2 },
     ];
@@ -1716,7 +1719,9 @@ export class Game {
     });
     const s = spots.find((x) => !overlap(x)) ?? spots[0];
     card.style.left = Math.max(6, s.left) + 'px';
-    card.style.top = Math.max(6, s.top) + 'px';
+    const bottom = $('#bottom', this.root).getBoundingClientRect();
+    const floor = (bottom.height ? bottom.top - view.top : view.height) - card.offsetHeight - 6;
+    card.style.top = Math.max(6, Math.min(s.top, floor)) + 'px';
   }
   private glowSel: string | null = null;
   private glow(sel: string | null) {

@@ -147,7 +147,7 @@ export class App {
         <button class="${cont ? 'btn big' : 'go'}" data-go="new">New campaign</button>
         <button class="btn big" data-go="turf">Turf War · online, 2–4 players</button>
         <button class="btn big" data-go="fame">Hall of Fame</button>
-        <button class="btn big" data-go="help">How to play</button>
+        <button class="btn big" data-go="help">How to play</button><button class="btn bd-main" data-bd-screen>Full screen</button>
       </div>
       ${!store.persistent && !cloudActive() ? '<p class="warn">This browser does not let the game save. Your progress is lost when you close the page.</p>' : ''}
       <p class="credits">An original game about Prohibition, family and revenge. Works on PC and mobile. <a href="#" data-go="credits">Credits</a></p>
